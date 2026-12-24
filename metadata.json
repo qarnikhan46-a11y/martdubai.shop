@@ -1,0 +1,6 @@
+{
+  "name": "Nibbo! Protein Snap Shop",
+  "description": "One-screen interactive protein bar shop with an exploding flavour slider, box builder, 3D folding gift note, and local checkout preview.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

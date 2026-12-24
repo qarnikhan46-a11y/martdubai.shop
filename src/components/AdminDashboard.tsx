@@ -1,0 +1,1278 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Activity,
+  Archive,
+  ArrowLeft,
+  BarChart3,
+  Code2,
+  Download,
+  Eye,
+  Flame,
+  FolderOpen,
+  Layers,
+  LayoutDashboard,
+  Loader2,
+  Lock,
+  LogOut,
+  Menu,
+  MessageCircle,
+  Package,
+  Palette,
+  RefreshCw,
+  Settings,
+  ShoppingCart,
+  SlidersHorizontal,
+  Tag,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
+import { apiFetch, getAnalyticsLabel } from '../lib/api';
+import {
+  formatAEDFull,
+  ORDER_STATUSES,
+  type AnalyticsSummary,
+  type Banner,
+  type BundleOffer,
+  type Category,
+  type Customer,
+  type DealSection,
+  type DiscountCode,
+  type LiveVisitorsSnapshot,
+  type Order,
+  type OrderStatus,
+  type Product,
+  type StoreSettings,
+} from '../shared/types';
+import { AdminDealsPanel } from './AdminDealsPanel';
+import { AdminHeroBannerPanel } from './AdminHeroBannerPanel';
+import { AdminPixelsPanel } from './AdminPixelsPanel';
+import {
+  AdminBundlesPanel,
+  AdminCollectionsPanel,
+  AdminCustomizationPanel,
+  AdminDiscountsPanel,
+  AdminProductsPanel,
+  AdminSettingsPanel,
+} from './AdminCatalogPanels';
+
+type AdminTab =
+  | 'overview'
+  | 'orders'
+  | 'products'
+  | 'hero'
+  | 'collections'
+  | 'customers'
+  | 'discounts'
+  | 'bundles'
+  | 'deals'
+  | 'analytics'
+  | 'visitors'
+  | 'customization'
+  | 'pixels'
+  | 'whatsapp'
+  | 'settings';
+
+const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: any }> = [
+  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
+  { id: 'orders', label: 'Orders', icon: ShoppingCart },
+  { id: 'products', label: 'Products', icon: Package },
+  { id: 'hero', label: 'Hero Banner', icon: SlidersHorizontal },
+  { id: 'collections', label: 'Categories', icon: FolderOpen },
+  { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'discounts', label: 'Discounts', icon: Tag },
+  { id: 'bundles', label: 'Bundles', icon: Layers },
+  { id: 'deals', label: 'Deals', icon: Flame },
+  { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+  { id: 'visitors', label: 'Live Visitors', icon: Activity },
+  { id: 'customization', label: 'Store Customization', icon: Palette },
+  { id: 'pixels', label: 'Marketing Pixels', icon: Code2 },
+  { id: 'whatsapp', label: 'WhatsApp Settings', icon: MessageCircle },
+  { id: 'settings', label: 'General Settings', icon: Settings },
+];
+
+const STATUS_BADGE: Record<string, string> = {
+  Pending: 'bg-amber-100 text-amber-800',
+  Confirmed: 'bg-blue-100 text-blue-800',
+  Processing: 'bg-indigo-100 text-indigo-800',
+  Shipped: 'bg-purple-100 text-purple-800',
+  'Out for Delivery': 'bg-cyan-100 text-cyan-800',
+  Delivered: 'bg-emerald-100 text-emerald-800',
+  Cancelled: 'bg-red-100 text-red-700',
+  Failed: 'bg-rose-100 text-rose-800',
+};
+
+interface AdminIdentity {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+}
+
+export function AdminDashboard({
+  onBackToStore,
+  onStorefrontUpdated,
+}: {
+  onBackToStore: () => void;
+  onStorefrontUpdated: () => Promise<void>;
+}) {
+  // Keep token ONLY in React memory (never localStorage/sessionStorage)
+  const [token, setToken] = useState<string | null>(null);
+  const [admin, setAdmin] = useState<AdminIdentity | null>(null);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [setupRequired, setSetupRequired] = useState(false);
+
+  // Auth forms
+  const [authName, setAuthName] = useState('Store Owner');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+
+  // Dashboard state
+  const [tab, setTab] = useState<AdminTab>('overview');
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; isError?: boolean } | null>(null);
+
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [discounts, setDiscounts] = useState<DiscountCode[]>([]);
+  const [bundles, setBundles] = useState<BundleOffer[]>([]);
+  const [dealSections, setDealSections] = useState<DealSection[]>([]);
+  const [banners, setBanners] = useState<Banner[]>([]);
+  const [settings, setSettings] = useState<StoreSettings | null>(null);
+  const [analytics, setAnalytics] = useState<AnalyticsSummary | null>(null);
+  const [visitors, setVisitors] = useState<LiveVisitorsSnapshot | null>(null);
+  const [loadingData, setLoadingData] = useState(false);
+
+  // Filters
+  const [analyticsRange, setAnalyticsRange] = useState('30d');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [orderSearch, setOrderSearch] = useState('');
+  const [orderStatusFilter, setOrderStatusFilter] = useState('all');
+  const [orderFrom, setOrderFrom] = useState('');
+  const [orderTo, setOrderTo] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<number | null>(null);
+  const [orderNoteDraft, setOrderNoteDraft] = useState('');
+  const [customerSearch, setCustomerSearch] = useState('');
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+
+  const toastTimer = useRef<number | null>(null);
+  const notify = useCallback((msg: string, isError = false) => {
+    setToast({ msg, isError });
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  // Check initial auth status
+  useEffect(() => {
+    apiFetch<{ setupRequired: boolean; authenticated: boolean; admin: AdminIdentity | null }>('/api/auth/status')
+      .then((res) => {
+        setSetupRequired(res.setupRequired);
+        if (res.authenticated && res.admin) setAdmin(res.admin);
+      })
+      .catch(() => {})
+      .finally(() => setAuthChecking(false));
+  }, []);
+
+  const fetchAll = useCallback(async () => {
+    if (!token) return;
+    setLoadingData(true);
+    try {
+      const aParams = new URLSearchParams({ range: analyticsRange });
+      if (analyticsRange === 'custom' && customFrom && customTo) {
+        aParams.set('from', customFrom);
+        aParams.set('to', customTo);
+      }
+      const oParams = new URLSearchParams();
+      if (orderStatusFilter !== 'all') oParams.set('status', orderStatusFilter);
+      if (orderSearch.trim()) oParams.set('q', orderSearch.trim());
+      if (orderFrom) oParams.set('from', orderFrom);
+      if (orderTo) oParams.set('to', orderTo);
+      if (showArchived) oParams.set('archived', '1');
+
+      const [oRes, pRes, cRes, cuRes, dRes, bRes, dsRes, sRes, aRes, vRes] = await Promise.all([
+        apiFetch<{ orders: Order[] }>(`/api/admin/orders?${oParams.toString()}`, {}, token),
+        apiFetch<{ products: Product[] }>('/api/admin/products', {}, token),
+        apiFetch<{ categories: Category[] }>('/api/admin/categories', {}, token),
+        apiFetch<{ customers: Customer[] }>(`/api/admin/customers${customerSearch ? `?q=${encodeURIComponent(customerSearch)}` : ''}`, {}, token),
+        apiFetch<{ discounts: DiscountCode[] }>('/api/admin/discounts', {}, token),
+        apiFetch<{ bundles: BundleOffer[] }>('/api/admin/bundles', {}, token),
+        apiFetch<{ dealSections: DealSection[] }>('/api/admin/deals', {}, token),
+        apiFetch<{ settings: StoreSettings; banners: Banner[] }>('/api/admin/settings', {}, token),
+        apiFetch<{ analytics: AnalyticsSummary }>(`/api/admin/analytics?${aParams.toString()}`, {}, token),
+        apiFetch<{ visitors: LiveVisitorsSnapshot }>('/api/admin/visitors', {}, token),
+      ]);
+      setOrders(oRes.orders);
+      setProducts(pRes.products);
+      setCategories(cRes.categories);
+      setCustomers(cuRes.customers);
+      setDiscounts(dRes.discounts);
+      setBundles(bRes.bundles);
+      setDealSections(dsRes.dealSections);
+      setSettings(sRes.settings);
+      setBanners(sRes.banners);
+      setAnalytics(aRes.analytics);
+      setVisitors(vRes.visitors);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not load dashboard data', true);
+    } finally {
+      setLoadingData(false);
+    }
+  }, [token, analyticsRange, customFrom, customTo, orderStatusFilter, orderSearch, orderFrom, orderTo, showArchived, customerSearch, notify]);
+
+  useEffect(() => {
+    if (token) {
+      fetchAll();
+    }
+  }, [token, fetchAll]);
+
+  // Authenticated SSE stream for Live Visitors (uses fetch ReadableStream so Bearer token stays out of URLs)
+  useEffect(() => {
+    if (!token) return;
+    const ctrl = new AbortController();
+    let active = true;
+    let reconnectTimer: number | null = null;
+
+    const connect = async () => {
+      try {
+        const res = await fetch('/api/admin/visitors/stream', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: ctrl.signal,
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const dec = new TextDecoder();
+        let buffer = '';
+        while (active) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += dec.decode(value, { stream: true });
+          const chunks = buffer.split('\n\n');
+          buffer = chunks.pop() || '';
+          for (const chunk of chunks) {
+            const line = chunk.split('\n').find((l) => l.startsWith('data: '));
+            if (line) {
+              try {
+                const snap = JSON.parse(line.slice(6)) as LiveVisitorsSnapshot;
+                setVisitors(snap);
+              } catch {
+                // ignore malformed frame
+              }
+            }
+          }
+        }
+      } catch {
+        // reconnect if not aborted
+      }
+      if (active && !ctrl.signal.aborted) {
+        reconnectTimer = window.setTimeout(connect, 4000);
+      }
+    };
+
+    connect();
+    return () => {
+      active = false;
+      ctrl.abort();
+      if (reconnectTimer) window.clearTimeout(reconnectTimer);
+    };
+  }, [token]);
+
+  const handleChanged = async () => {
+    await fetchAll();
+    await onStorefrontUpdated();
+  };
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const endpoint = setupRequired ? '/api/auth/setup' : '/api/auth/login';
+      const body = setupRequired
+        ? { name: authName, email: authEmail, password: authPassword }
+        : { email: authEmail, password: authPassword };
+      const res = await apiFetch<{ token: string; admin: AdminIdentity }>(endpoint, {
+        method: 'POST',
+        body: JSON.stringify(body),
+      });
+      setToken(res.token);
+      setAdmin(res.admin);
+      setSetupRequired(false);
+      setAuthPassword('');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    if (token) {
+      await apiFetch('/api/auth/logout', { method: 'POST' }, token).catch(() => {});
+    }
+    setToken(null);
+    setAdmin(null);
+  };
+
+  const handleExportCsv = async () => {
+    if (!token) return;
+    try {
+      const q = new URLSearchParams();
+      if (orderStatusFilter !== 'all') q.set('status', orderStatusFilter);
+      if (orderFrom) q.set('from', orderFrom);
+      if (orderTo) q.set('to', orderTo);
+      if (showArchived) q.set('archived', '1');
+      const res = await fetch(`/api/admin/orders/export/csv?${q.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) throw new Error('Export failed');
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mart-dubai-orders.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify('Orders exported to CSV.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Export failed', true);
+    }
+  };
+
+  const updateOrderStatus = async (orderId: number, status: OrderStatus) => {
+    if (!token) return;
+    try {
+      const res = await apiFetch<{ order: Order }>(
+        `/api/admin/orders/${orderId}/status`,
+        { method: 'PATCH', body: JSON.stringify({ status, note: `Updated to ${status}` }) },
+        token,
+      );
+      setSelectedOrder(res.order);
+      notify(`Order updated to ${status}.`);
+      await fetchAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not update status', true);
+    }
+  };
+
+  const saveOrderNote = async () => {
+    if (!token || !selectedOrder) return;
+    try {
+      const res = await apiFetch<{ order: Order }>(
+        `/api/admin/orders/${selectedOrder.id}/notes`,
+        { method: 'PATCH', body: JSON.stringify({ notes: orderNoteDraft }) },
+        token,
+      );
+      setSelectedOrder(res.order);
+      notify('Internal note saved.');
+      await fetchAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not save note', true);
+    }
+  };
+
+  const archiveOrder = async (orderId: number, archived: boolean) => {
+    if (!token) return;
+    try {
+      await apiFetch(
+        `/api/admin/orders/${orderId}/archive`,
+        { method: 'PATCH', body: JSON.stringify({ archived }) },
+        token,
+      );
+      setSelectedOrder(null);
+      notify(archived ? 'Order archived.' : 'Order restored.');
+      await fetchAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Archive failed', true);
+    }
+  };
+
+  const deleteOrder = async (o: Order) => {
+    if (!token) return;
+    try {
+      await apiFetch(`/api/admin/orders/${o.id}`, { method: 'DELETE' }, token);
+      setSelectedOrder(null);
+      setConfirmDeleteOrderId(null);
+      notify('Order deleted.');
+      await fetchAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Delete failed', true);
+    }
+  };
+
+  const openCustomerDetail = async (id: number) => {
+    if (!token) return;
+    try {
+      const res = await apiFetch<{ customer: Customer }>(`/api/admin/customers/${id}`, {}, token);
+      setSelectedCustomer(res.customer);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not load customer', true);
+    }
+  };
+
+  const pendingBadge = useMemo(() => orders.filter((o) => o.status === 'Pending').length, [orders]);
+
+  // Auth loading screen
+  if (authChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f6f6f7] text-slate-600">
+        <Loader2 className="h-6 w-6 animate-spin" />
+      </div>
+    );
+  }
+
+  // First-run setup or login screen
+  if (!token || !admin) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f6f6f7] p-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 shadow-sm">
+          <button
+            type="button"
+            onClick={onBackToStore}
+            className="mb-5 inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to storefront
+          </button>
+          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[#008060]/10 text-[#008060]">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">
+            {setupRequired ? 'Claim Admin Access' : 'Store Admin Sign In'}
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {setupRequired
+              ? 'First-run setup: create your owner credentials. Your password is hashed on the server with scrypt and this setup locks immediately after saving.'
+              : 'Enter your store owner credentials to manage orders, products, bundles, and analytics.'}
+          </p>
+
+          <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3.5">
+            {setupRequired && (
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">Name</label>
+                <input
+                  required
+                  value={authName}
+                  onChange={(e) => setAuthName(e.target.value)}
+                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#008060]"
+                />
+              </div>
+            )}
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Email {setupRequired ? '' : '(optional if ADMIN_PASSWORD is set)'}
+              </label>
+              <input
+                type="email"
+                required={setupRequired}
+                value={authEmail}
+                onChange={(e) => setAuthEmail(e.target.value)}
+                placeholder="owner@martdubai.shop"
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#008060]"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Password</label>
+              <input
+                type="password"
+                required
+                minLength={setupRequired ? 8 : 1}
+                value={authPassword}
+                onChange={(e) => setAuthPassword(e.target.value)}
+                placeholder={setupRequired ? 'Minimum 8 characters' : 'Enter admin password'}
+                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#008060]"
+              />
+            </div>
+            {authError && (
+              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+                {authError}
+              </div>
+            )}
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#008060] text-sm font-semibold text-white transition hover:bg-[#006e52] disabled:opacity-50"
+            >
+              {authBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              {setupRequired ? 'Save Admin Account & Enter' : 'Sign In'}
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  const revenueChartData = (analytics?.revenueSeries || []).map((pt) => ({
+    date: pt.date.slice(5),
+    AED: Number((pt.salesFils / 100).toFixed(2)),
+    orders: pt.orders,
+  }));
+
+  return (
+    <div className="flex min-h-screen bg-[#f6f6f7] text-slate-900">
+      {/* Mobile Sidebar Overlay */}
+      {sidebarOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-slate-900/45 lg:hidden"
+          onClick={() => setSidebarOpen(false)}
+        />
+      )}
+
+      {/* Shopify-inspired Dark Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-[#1a1a1a] text-slate-200 transition-transform lg:static lg:translate-x-0 ${
+          sidebarOpen ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
+          <div>
+            <div className="font-logo text-lg text-white">MART DUBAI Admin</div>
+            <div className="text-[11px] text-slate-400">UAE COD Store</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSidebarOpen(false)}
+            className="rounded p-1 text-slate-400 hover:text-white lg:hidden"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setTab(item.id);
+                  setSidebarOpen(false);
+                }}
+                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                  active
+                    ? 'bg-[#FFC107] text-[#000000]'
+                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Icon className="h-4 w-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.id === 'orders' && pendingBadge > 0 && (
+                  <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                    {pendingBadge}
+                  </span>
+                )}
+                {item.id === 'visitors' && (
+                  <span className="tabular-nums text-[11px] font-bold text-emerald-400">
+                    {visitors?.activeCount ?? 0}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="space-y-1 border-t border-white/10 p-3">
+          <button
+            type="button"
+            onClick={onBackToStore}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/8 hover:text-white"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            View Storefront
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-red-500/20 hover:text-red-200"
+          >
+            <LogOut className="h-4 w-4" />
+            Sign Out
+          </button>
+        </div>
+      </aside>
+
+      {/* Main Content */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-lg border border-slate-200 p-2 lg:hidden"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <span className="text-sm font-semibold text-slate-900">
+              {NAV_ITEMS.find((n) => n.id === tab)?.label}
+            </span>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={fetchAll}
+              disabled={loadingData}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loadingData ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+            <span className="hidden text-xs font-medium text-slate-500 sm:inline">{admin.email}</span>
+          </div>
+        </header>
+
+        <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">
+          {/* 1. OVERVIEW */}
+          {tab === 'overview' && (
+            <div className="space-y-6">
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {[
+                  { label: 'Total Sales (30d)', value: formatAEDFull(analytics?.totalSalesFils || 0) },
+                  { label: 'Total Orders', value: String(analytics?.totalOrders || 0) },
+                  { label: 'Pending Orders', value: String(analytics?.pendingOrders || 0) },
+                  { label: 'Live Visitors Now', value: String(visitors?.activeCount || 0) },
+                ].map((kpi) => (
+                  <div key={kpi.label} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+                    <div className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">{kpi.label}</div>
+                    <div className="mt-1.5 truncate tabular-nums text-lg font-bold text-slate-900 sm:text-2xl">{kpi.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 lg:col-span-8">
+                  <h3 className="mb-4 text-sm font-bold text-slate-900">Revenue Over Time (AED)</h3>
+                  {revenueChartData.length === 0 ? (
+                    <div className="flex h-60 items-center justify-center text-sm text-slate-400">
+                      No orders recorded in this period yet. Real sales appear here automatically.
+                    </div>
+                  ) : (
+                    <div className="h-64 w-full min-w-0">
+                      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                        <AreaChart data={revenueChartData}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <XAxis dataKey="date" tick={{ fontSize: 12 }} />
+                          <YAxis tick={{ fontSize: 12 }} />
+                          <Tooltip />
+                          <Area type="monotone" dataKey="AED" stroke="#008060" fill="#008060" fillOpacity={0.14} strokeWidth={2} />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-4">
+                  <div className="mb-3 flex items-center justify-between">
+                    <h3 className="text-sm font-bold text-slate-900">Recent Orders</h3>
+                    <button type="button" onClick={() => setTab('orders')} className="text-xs font-semibold text-[#008060] hover:underline">
+                      View all
+                    </button>
+                  </div>
+                  <div className="space-y-3">
+                    {orders.slice(0, 6).map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedOrder(o);
+                          setOrderNoteDraft(o.notes || '');
+                          setTab('orders');
+                        }}
+                        className="flex w-full items-center justify-between rounded-lg border border-slate-100 p-2.5 text-left hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-mono text-xs font-bold text-slate-900">{o.orderNumber}</div>
+                          <div className="truncate text-xs text-slate-500">{o.customerName}</div>
+                        </div>
+                        <div className="text-right">
+                          <div className="tabular-nums text-xs font-bold">{formatAEDFull(o.totalFils)}</div>
+                          <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${STATUS_BADGE[o.status]}`}>
+                            {o.status}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                    {orders.length === 0 && <p className="py-6 text-center text-xs text-slate-400">No orders yet.</p>}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 2. ORDERS */}
+          {tab === 'orders' && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">Orders</h2>
+                  <p className="text-sm text-slate-500">Manage Cash on Delivery orders, statuses, notes, and CSV exports.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleExportCsv}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Export CSV
+                </button>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3">
+                <input
+                  type="search"
+                  value={orderSearch}
+                  onChange={(e) => setOrderSearch(e.target.value)}
+                  placeholder="Search order #, name, phone, address..."
+                  className="h-9 min-w-[200px] flex-1 rounded-lg border border-slate-300 px-3 text-sm"
+                />
+                <select
+                  value={orderStatusFilter}
+                  onChange={(e) => setOrderStatusFilter(e.target.value)}
+                  className="h-9 rounded-lg border border-slate-300 px-2.5 text-xs font-medium"
+                >
+                  <option value="all">All statuses</option>
+                  {ORDER_STATUSES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+                <input type="date" value={orderFrom} onChange={(e) => setOrderFrom(e.target.value)} className="h-9 rounded-lg border border-slate-300 px-2 text-xs" />
+                <input type="date" value={orderTo} onChange={(e) => setOrderTo(e.target.value)} className="h-9 rounded-lg border border-slate-300 px-2 text-xs" />
+                <label className="inline-flex items-center gap-1.5 px-2 text-xs font-semibold text-slate-600">
+                  <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+                  Archived
+                </label>
+              </div>
+
+              <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+                <table className="w-full text-left text-sm">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                    <tr>
+                      <th className="px-4 py-3">Order</th>
+                      <th className="px-4 py-3">Customer</th>
+                      <th className="px-4 py-3">Date</th>
+                      <th className="px-4 py-3">Total (AED)</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3 text-right">View</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {orders.map((o) => (
+                      <tr key={o.id} className="hover:bg-slate-50/70">
+                        <td className="px-4 py-3 font-mono font-bold text-slate-900">{o.orderNumber}</td>
+                        <td className="px-4 py-3">
+                          <div className="font-semibold text-slate-900">{o.customerName}</div>
+                          <div className="text-xs text-slate-500">{o.customerPhone}</div>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-slate-600">{new Date(o.createdAt).toLocaleString('en-AE')}</td>
+                        <td className="px-4 py-3 tabular-nums font-bold text-slate-900">{formatAEDFull(o.totalFils)}</td>
+                        <td className="px-4 py-3">
+                          <span className={`inline-block rounded px-2 py-0.5 text-xs font-bold ${STATUS_BADGE[o.status]}`}>{o.status}</span>
+                        </td>
+                        <td className="px-4 py-3 text-right">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedOrder(o);
+                              setOrderNoteDraft(o.notes || '');
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-100"
+                          >
+                            <Eye className="h-3.5 w-3.5" /> Open
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                    {orders.length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-400">
+                          No orders match your filters yet.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Order Detail Modal */}
+              {selectedOrder && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
+                  <div className="flex max-h-[90svh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
+                    <div className="flex items-center justify-between border-b border-slate-200 px-5 py-4">
+                      <div>
+                        <h3 className="font-mono text-lg font-bold">{selectedOrder.orderNumber}</h3>
+                        <p className="text-xs text-slate-500">{new Date(selectedOrder.createdAt).toLocaleString('en-AE')} · {selectedOrder.paymentMethod}</p>
+                      </div>
+                      <button type="button" onClick={() => setSelectedOrder(null)} className="rounded-lg p-1.5 hover:bg-slate-100">
+                        <X className="h-5 w-5" />
+                      </button>
+                    </div>
+                    <div className="flex-1 space-y-4 overflow-y-auto p-5 text-sm">
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div className="rounded-xl bg-slate-50 p-3.5">
+                          <div className="text-xs font-bold uppercase text-slate-500">Customer</div>
+                          <div className="mt-1 font-bold">{selectedOrder.customerName}</div>
+                          <div className="text-xs text-slate-600">{selectedOrder.customerPhone}</div>
+                          <div className="mt-1 text-xs text-slate-600">{selectedOrder.deliveryAddress}</div>
+                        </div>
+                        <div className="rounded-xl bg-slate-50 p-3.5">
+                          <label className="text-xs font-bold uppercase text-slate-500">Update Status</label>
+                          <select
+                            value={selectedOrder.status}
+                            onChange={(e) => updateOrderStatus(selectedOrder.id, e.target.value as OrderStatus)}
+                            className="mt-2 h-10 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-sm font-semibold"
+                          >
+                            {ORDER_STATUSES.map((s) => (
+                              <option key={s} value={s}>{s}</option>
+                            ))}
+                          </select>
+                          <div className="mt-2 flex flex-wrap gap-1.5">
+                            <button type="button" onClick={() => updateOrderStatus(selectedOrder.id, 'Confirmed')} className="rounded bg-blue-600 px-2.5 py-1 text-[11px] font-bold text-white">Confirm</button>
+                            <button type="button" onClick={() => updateOrderStatus(selectedOrder.id, 'Delivered')} className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white">Mark Delivered</button>
+                            <button type="button" onClick={() => updateOrderStatus(selectedOrder.id, 'Cancelled')} className="rounded bg-red-600 px-2.5 py-1 text-[11px] font-bold text-white">Cancel</button>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="rounded-xl border border-slate-200 p-4">
+                        <div className="mb-2 text-xs font-bold uppercase text-slate-500">Items</div>
+                        <div className="space-y-2">
+                          {selectedOrder.items.map((it) => (
+                            <div key={it.id} className="flex items-center justify-between text-sm">
+                              <span>
+                                <strong>{it.quantity}×</strong> {it.productTitle}
+                                {it.bundleLabel ? ` (${it.bundleLabel})` : ''}
+                              </span>
+                              <span className="tabular-nums font-semibold">{formatAEDFull(it.lineTotalFils)}</span>
+                            </div>
+                          ))}
+                          {selectedOrder.discountFils > 0 && (
+                            <div className="flex justify-between text-emerald-700">
+                              <span>Discount ({selectedOrder.couponCode})</span>
+                              <span className="tabular-nums font-semibold">-{formatAEDFull(selectedOrder.discountFils)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between border-t border-slate-200 pt-2 font-bold">
+                            <span>Total (AED)</span>
+                            <span className="tabular-nums">{formatAEDFull(selectedOrder.totalFils)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Internal Note</label>
+                        <textarea
+                          rows={2}
+                          value={orderNoteDraft}
+                          onChange={(e) => setOrderNoteDraft(e.target.value)}
+                          className="w-full rounded-lg border border-slate-300 p-2.5 text-sm"
+                        />
+                        <button type="button" onClick={saveOrderNote} className="mt-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white">
+                          Save note
+                        </button>
+                      </div>
+
+                      {selectedOrder.history && selectedOrder.history.length > 0 && (
+                        <div>
+                          <div className="mb-2 text-xs font-bold uppercase text-slate-500">Status History</div>
+                          <div className="space-y-1.5 text-xs">
+                            {selectedOrder.history.map((h) => (
+                              <div key={h.id} className="flex justify-between rounded bg-slate-50 px-3 py-1.5">
+                                <span><strong>{h.toStatus}</strong> {h.note ? `· ${h.note}` : ''}</span>
+                                <span className="text-slate-500">{new Date(h.createdAt).toLocaleString('en-AE')}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => archiveOrder(selectedOrder.id, !selectedOrder.isArchived)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold hover:bg-slate-50"
+                        >
+                          <Archive className="h-3.5 w-3.5" />
+                          {selectedOrder.isArchived ? 'Restore' : 'Archive'}
+                        </button>
+                        {confirmDeleteOrderId === selectedOrder.id ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => deleteOrder(selectedOrder)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-red-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-red-700"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              Confirm Delete
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteOrderId(null)}
+                              className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteOrderId(selectedOrder.id)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            Delete
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedOrder(null);
+                          setConfirmDeleteOrderId(null);
+                        }}
+                        className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-semibold text-white"
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3. PRODUCTS */}
+          {tab === 'products' && (
+            <AdminProductsPanel products={products} categories={categories} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 4. COLLECTIONS */}
+          {tab === 'collections' && (
+            <AdminCollectionsPanel categories={categories} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 5. CUSTOMERS */}
+          {tab === 'customers' && (
+            <div className="space-y-5">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900">Customers</h2>
+                <p className="text-sm text-slate-500">Returning buyers are automatically linked using their UAE phone number.</p>
+              </div>
+              <div className="rounded-xl border border-slate-200 bg-white">
+                <div className="border-b border-slate-200 p-3">
+                  <input
+                    type="search"
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    placeholder="Search customer name, phone, or address..."
+                    className="h-9 w-full max-w-sm rounded-lg border border-slate-300 px-3 text-sm"
+                  />
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Customer</th>
+                        <th className="px-4 py-3">Phone</th>
+                        <th className="px-4 py-3">Orders</th>
+                        <th className="px-4 py-3">Total Spent</th>
+                        <th className="px-4 py-3">Last Order</th>
+                        <th className="px-4 py-3 text-right">History</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {customers.map((c) => (
+                        <tr key={c.id}>
+                          <td className="px-4 py-3">
+                            <span className="font-semibold text-slate-900">{c.fullName}</span>
+                            {c.isReturning && (
+                              <span className="ml-2 rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">Returning</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-slate-600">{c.phone}</td>
+                          <td className="px-4 py-3 tabular-nums">{c.totalOrders}</td>
+                          <td className="px-4 py-3 tabular-nums font-semibold">{formatAEDFull(c.totalSpentFils)}</td>
+                          <td className="px-4 py-3 text-xs text-slate-500">{c.lastOrderAt ? new Date(c.lastOrderAt).toLocaleDateString('en-AE') : '—'}</td>
+                          <td className="px-4 py-3 text-right">
+                            <button type="button" onClick={() => openCustomerDetail(c.id)} className="text-xs font-semibold text-[#008060] hover:underline">
+                              View orders
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                      {customers.length === 0 && (
+                        <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-slate-400">No customers yet.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              {selectedCustomer && (
+                <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
+                  <div className="max-h-[85svh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-5 shadow-2xl">
+                    <div className="flex items-center justify-between border-b pb-3">
+                      <div>
+                        <h3 className="text-lg font-bold">{selectedCustomer.fullName}</h3>
+                        <p className="text-xs text-slate-500">{selectedCustomer.phone} · {selectedCustomer.address}</p>
+                      </div>
+                      <button type="button" onClick={() => setSelectedCustomer(null)}><X className="h-5 w-5" /></button>
+                    </div>
+                    <div className="mt-4 space-y-2">
+                      {(selectedCustomer.orders || []).map((o) => (
+                        <div key={o.id} className="flex items-center justify-between rounded-lg bg-slate-50 p-3 text-sm">
+                          <div>
+                            <div className="font-mono font-bold">{o.orderNumber}</div>
+                            <div className="text-xs text-slate-500">{new Date(o.createdAt).toLocaleString('en-AE')}</div>
+                          </div>
+                          <div className="text-right">
+                            <div className="tabular-nums font-bold">{formatAEDFull(o.totalFils)}</div>
+                            <div className="text-xs">{o.status}</div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 6. DISCOUNTS */}
+          {tab === 'discounts' && (
+            <AdminDiscountsPanel discounts={discounts} products={products} categories={categories} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 7. BUNDLES */}
+          {tab === 'bundles' && (
+            <AdminBundlesPanel products={products} bundles={bundles} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 8. DEALS */}
+          {tab === 'deals' && (
+            <AdminDealsPanel dealSections={dealSections} products={products} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 9. ANALYTICS */}
+          {tab === 'analytics' && analytics && (
+            <div className="space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900">Analytics</h2>
+                  <p className="text-sm text-slate-500">Live reports computed strictly from real database orders &amp; sessions ({getAnalyticsLabel(analyticsRange)}).</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {[
+                    { id: 'today', label: 'Today' },
+                    { id: 'yesterday', label: 'Yesterday' },
+                    { id: '7d', label: '7d' },
+                    { id: '30d', label: '30d' },
+                    { id: '90d', label: '90d' },
+                    { id: 'custom', label: 'Custom' },
+                  ].map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setAnalyticsRange(r.id)}
+                      className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${analyticsRange === r.id ? 'bg-slate-900 text-white' : 'border border-slate-300 bg-white text-slate-700'}`}
+                    >
+                      {r.label}
+                    </button>
+                  ))}
+                  {analyticsRange === 'custom' && (
+                    <div className="flex gap-1.5">
+                      <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="h-8 rounded border px-2 text-xs" />
+                      <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="h-8 rounded border px-2 text-xs" />
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                {[
+                  { label: 'Total Sales', val: formatAEDFull(analytics.totalSalesFils) },
+                  { label: 'Total Orders', val: analytics.totalOrders },
+                  { label: 'Customers', val: analytics.totalCustomers },
+                  { label: 'Avg Order Value', val: formatAEDFull(analytics.averageOrderValueFils) },
+                  { label: 'Conversion Rate', val: `${analytics.conversionRate}%` },
+                  { label: 'Products Sold', val: analytics.totalProductsSold },
+                  { label: 'Delivered Orders', val: analytics.deliveredOrders },
+                  { label: 'Cancelled Orders', val: analytics.cancelledOrders },
+                ].map((m) => (
+                  <div key={m.label} className="rounded-xl border border-slate-200 bg-white p-4">
+                    <div className="text-xs font-medium text-slate-500">{m.label}</div>
+                    <div className="mt-1 tabular-nums text-xl font-bold text-slate-900">{m.val}</div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 bg-white p-5">
+                  <h3 className="mb-3 text-sm font-bold text-slate-900">Best-Selling Products</h3>
+                  {analytics.bestSellingProducts.length === 0 ? (
+                    <p className="py-10 text-center text-xs text-slate-400">No product sales in this period.</p>
+                  ) : (
+                    <div className="h-60 w-full min-w-0">
+                      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                        <BarChart data={analytics.bestSellingProducts.map((b) => ({ name: b.title.slice(0, 14), AED: Number((b.revenueFils / 100).toFixed(2)) }))}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                          <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                          <YAxis tick={{ fontSize: 11 }} />
+                          <Tooltip />
+                          <Bar dataKey="AED" fill="#008060" radius={[6, 6, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-5">
+                  <h3 className="mb-3 text-sm font-bold text-slate-900">Top Collections</h3>
+                  {analytics.topCategories.length === 0 ? (
+                    <p className="py-10 text-center text-xs text-slate-400">No collection sales in this period.</p>
+                  ) : (
+                    <div className="space-y-3">
+                      {analytics.topCategories.map((c) => (
+                        <div key={c.category} className="flex items-center justify-between border-b border-slate-100 pb-2 text-sm">
+                          <span className="font-semibold">{c.category}</span>
+                          <span className="tabular-nums text-slate-600">{c.units} sold · <strong>{formatAEDFull(c.revenueFils)}</strong></span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* 9. LIVE VISITORS */}
+          {tab === 'visitors' && (
+            <div className="space-y-5">
+              <div>
+                <h2 className="text-xl font-bold text-slate-900">Live Visitors</h2>
+                <p className="text-sm text-slate-500">First-party real-time activity updated automatically over Server-Sent Events.</p>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                <div className="rounded-xl border border-slate-200 bg-white p-5">
+                  <div className="text-xs font-medium text-slate-500">Active Visitors Right Now</div>
+                  <div className="mt-1 tabular-nums text-3xl font-bold text-[#008060]">{visitors?.activeCount ?? 0}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-5">
+                  <div className="text-xs font-medium text-slate-500">On Homepage</div>
+                  <div className="mt-1 tabular-nums text-3xl font-bold text-slate-900">{visitors?.homepageCount ?? 0}</div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white p-5">
+                  <div className="text-xs font-medium text-slate-500">On Product Pages</div>
+                  <div className="mt-1 tabular-nums text-3xl font-bold text-slate-900">{visitors?.productPageCount ?? 0}</div>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+                <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white lg:col-span-8">
+                  <div className="border-b border-slate-200 px-4 py-3 text-sm font-bold text-slate-900">Active Sessions</div>
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 uppercase text-slate-500">
+                      <tr>
+                        <th className="px-4 py-2.5">Session</th>
+                        <th className="px-4 py-2.5">Current Page</th>
+                        <th className="px-4 py-2.5">Source</th>
+                        <th className="px-4 py-2.5">Device</th>
+                        <th className="px-4 py-2.5">Country</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {(visitors?.activeSessions || []).map((s) => (
+                        <tr key={s.sessionId}>
+                          <td className="px-4 py-2.5 font-mono text-slate-600">{s.sessionId}</td>
+                          <td className="px-4 py-2.5 font-semibold text-slate-900">{s.productTitle || s.currentPage}</td>
+                          <td className="px-4 py-2.5">{s.trafficSource}</td>
+                          <td className="px-4 py-2.5">{s.deviceType}</td>
+                          <td className="px-4 py-2.5">{s.country}</td>
+                        </tr>
+                      ))}
+                      {(visitors?.activeSessions || []).length === 0 && (
+                        <tr><td colSpan={5} className="px-4 py-8 text-center text-slate-400">No active visitor sessions right now.</td></tr>
+                      )}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-4 lg:col-span-4">
+                  <h3 className="mb-3 text-sm font-bold text-slate-900">Most Viewed Products</h3>
+                  <div className="space-y-2.5">
+                    {(visitors?.mostViewedProducts || []).map((mv) => (
+                      <div key={mv.productId} className="flex items-center justify-between text-xs">
+                        <span className="truncate pr-2 font-semibold text-slate-800">{mv.title}</span>
+                        <span className="shrink-0 tabular-nums text-slate-500">{mv.views} views ({mv.activeNow} now)</span>
+                      </div>
+                    ))}
+                    {(visitors?.mostViewedProducts || []).length === 0 && (
+                      <p className="py-6 text-center text-xs text-slate-400">No product views recorded yet.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* HERO BANNER SLIDER */}
+          {tab === 'hero' && settings && (
+            <AdminHeroBannerPanel settings={settings} products={products} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 10. STORE CUSTOMIZATION */}
+          {tab === 'customization' && settings && (
+            <AdminCustomizationPanel settings={settings} banners={banners} products={products} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 11. MARKETING PIXELS */}
+          {tab === 'pixels' && settings && (
+            <AdminPixelsPanel settings={settings} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 12. WHATSAPP */}
+          {tab === 'whatsapp' && settings && (
+            <AdminSettingsPanel mode="whatsapp" settings={settings} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 13. GENERAL SETTINGS */}
+          {tab === 'settings' && settings && (
+            <AdminSettingsPanel mode="general" settings={settings} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+        </main>
+      </div>
+
+      {/* Admin toast */}
+      {toast && (
+        <div
+          className={`fixed bottom-4 left-4 right-4 z-[60] rounded-xl px-4 py-3 text-sm font-semibold text-white shadow-lg sm:bottom-5 sm:left-auto sm:right-5 sm:max-w-sm ${
+            toast.isError ? 'bg-red-600' : 'bg-slate-900'
+          }`}
+        >
+          {toast.msg}
+        </div>
+      )}
+    </div>
+  );
+}

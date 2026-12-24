@@ -1,0 +1,358 @@
+export type ProductStatus = 'active' | 'draft' | 'archived';
+
+export type OrderStatus =
+  | 'Pending'
+  | 'Confirmed'
+  | 'Processing'
+  | 'Shipped'
+  | 'Out for Delivery'
+  | 'Delivered'
+  | 'Cancelled'
+  | 'Failed';
+
+export const ORDER_STATUSES: OrderStatus[] = [
+  'Pending',
+  'Confirmed',
+  'Processing',
+  'Shipped',
+  'Out for Delivery',
+  'Delivered',
+  'Cancelled',
+  'Failed',
+];
+
+export interface Category {
+  id: number;
+  name: string;
+  slug: string;
+  description: string;
+  imageUrl: string;
+  sortOrder: number;
+  isActive: boolean;
+  productCount?: number;
+}
+
+export interface ProductImage {
+  id: number;
+  productId: number;
+  url: string;
+  altText: string;
+  isPrimary: boolean;
+  sortOrder: number;
+}
+
+export interface ProductVariant {
+  id: number;
+  productId: number;
+  name: string;
+  sku: string;
+  priceFils: number;
+  stockQty: number;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface BundleOffer {
+  id: number;
+  productId: number;
+  productTitle?: string;
+  label: string;
+  quantity: number;
+  totalPriceFils: number;
+  unitPriceFils: number;
+  savingsFils: number;
+  badgeText: string;
+  isPopular: boolean;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface Product {
+  id: number;
+  title: string;
+  slug: string;
+  sku: string;
+  shortDesc: string;
+  description: string;
+  ingredients: string;
+  allergensHas: string;
+  allergensMay: string;
+  categoryId: number | null;
+  categoryName?: string;
+  regularPriceFils: number;
+  salePriceFils: number | null;
+  effectivePriceFils: number;
+  stockQty: number;
+  trackInventory: boolean;
+  status: ProductStatus;
+  isFeatured: boolean;
+  showInHero: boolean;
+  heroSortOrder: number;
+  tags: string[];
+  coat: string;
+  stageColor: string;
+  proteinLabel: string;
+  seoTitle: string;
+  seoDescription: string;
+  sortOrder: number;
+  images: ProductImage[];
+  variants: ProductVariant[];
+  bundles: BundleOffer[];
+  foilIndex: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Banner {
+  id: number;
+  title: string;
+  subtitle: string;
+  imageUrl: string;
+  ctaLabel: string;
+  ctaLink: string;
+  badgeText: string;
+  bgColor: string;
+  isActive: boolean;
+  sortOrder: number;
+}
+
+export interface DealSectionItem {
+  id: number;
+  sectionId: number;
+  productId: number;
+  slotIndex: number;
+  dealPriceFils: number | null;
+  badgeText: string;
+  productTitle: string;
+  productSlug: string;
+  productImage: string;
+  regularPriceFils: number;
+  effectivePriceFils: number;
+  finalDealPriceFils: number;
+  savingsFils: number;
+  stageColor: string;
+  foilIndex: number | null;
+  inStock: boolean;
+}
+
+export interface DealSection {
+  id: number;
+  title: string;
+  subtitle: string;
+  slotLimit: number;
+  sortOrder: number;
+  isActive: boolean;
+  items: DealSectionItem[];
+  isFull: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface HomepageSectionConfig {
+  id:
+    | 'banners'
+    | 'hero_slider'
+    | 'trust_strip'
+    | 'deals'
+    | 'categories'
+    | 'featured_products'
+    | 'best_sellers'
+    | 'new_arrivals'
+    | 'story'
+    | 'cod_guarantee';
+  label: string;
+  enabled: boolean;
+  order: number;
+}
+
+export interface WhatsAppSettings {
+  enabled: boolean;
+  phone: string;
+  defaultMessage: string;
+  position: 'bottom-right' | 'bottom-left';
+}
+
+export interface PixelPlatformConfig {
+  enabled: boolean;
+  pixelId: string;
+}
+
+export interface CustomPixelItem {
+  id: string;
+  name: string;
+  platform: 'meta' | 'tiktok' | 'google' | 'gtm' | 'snapchat' | 'pinterest';
+  pixelId: string;
+  enabled: boolean;
+}
+
+export interface PixelSettings {
+  meta: PixelPlatformConfig;
+  tiktok: PixelPlatformConfig;
+  google: PixelPlatformConfig;
+  gtm: PixelPlatformConfig;
+  snapchat: PixelPlatformConfig;
+  pinterest: PixelPlatformConfig;
+  custom: CustomPixelItem[];
+}
+
+export interface StoreSettings {
+  storeName: string;
+  websiteTitle: string;
+  logoUrl: string;
+  announcementEnabled: boolean;
+  announcementText: string;
+  contactEmail: string;
+  contactPhone: string;
+  contactAddress: string;
+  footerAbout: string;
+  footerCopyright: string;
+  currency: 'AED';
+  currencyLabel: string;
+  shippingFeeFils: number;
+  freeDeliveryLabel: string;
+  codBadgeText: string;
+  sections: HomepageSectionConfig[];
+  whatsapp: WhatsAppSettings;
+  pixels: PixelSettings;
+}
+
+export interface DiscountCode {
+  id: number;
+  code: string;
+  type: 'percent' | 'fixed';
+  value: number; // percent (1-100) or fixed fils
+  minOrderFils: number;
+  maxDiscountFils: number | null;
+  expiresAt: string | null;
+  usageLimit: number | null;
+  usedCount: number;
+  scope: 'all' | 'products' | 'categories';
+  scopeIds: number[];
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface CartItem {
+  key: string;
+  productId: number;
+  title: string;
+  imageUrl: string;
+  foilIndex: number | null;
+  variantId: number | null;
+  variantName: string | null;
+  bundleId: number | null;
+  bundleLabel: string | null;
+  bundleQuantity: number; // pieces per bundle
+  packs: number; // how many of this selection
+  unitPriceFils: number; // estimated display unit price; ALWAYS recomputed on server
+  lineTotalFils: number;
+  regularTotalFils: number;
+}
+
+export interface OrderItem {
+  id: number;
+  orderId: number;
+  productId: number | null;
+  productTitle: string;
+  productImage: string;
+  variantId: number | null;
+  variantName: string | null;
+  bundleId: number | null;
+  bundleLabel: string | null;
+  quantity: number;
+  unitPriceFils: number;
+  lineTotalFils: number;
+  regularUnitPriceFils: number;
+}
+
+export interface OrderStatusHistoryItem {
+  id: number;
+  orderId: number;
+  fromStatus: string | null;
+  toStatus: OrderStatus;
+  note: string;
+  changedBy: string;
+  createdAt: string;
+}
+
+export interface Order {
+  id: number;
+  orderNumber: string;
+  customerId: number | null;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  status: OrderStatus;
+  subtotalFils: number;
+  discountFils: number;
+  shippingFils: number;
+  totalFils: number;
+  couponCode: string | null;
+  paymentMethod: string;
+  notes: string;
+  isArchived: boolean;
+  createdAt: string;
+  updatedAt: string;
+  items: OrderItem[];
+  history?: OrderStatusHistoryItem[];
+}
+
+export interface Customer {
+  id: number;
+  fullName: string;
+  phone: string;
+  address: string;
+  totalOrders: number;
+  totalSpentFils: number;
+  firstOrderAt: string | null;
+  lastOrderAt: string | null;
+  isReturning: boolean;
+  orders?: Order[];
+}
+
+export interface AnalyticsSummary {
+  range: string;
+  from: string;
+  to: string;
+  totalSalesFils: number;
+  totalOrders: number;
+  totalCustomers: number;
+  averageOrderValueFils: number;
+  conversionRate: number;
+  totalProductsSold: number;
+  pendingOrders: number;
+  deliveredOrders: number;
+  cancelledOrders: number;
+  revenueSeries: Array<{ date: string; salesFils: number; orders: number }>;
+  bestSellingProducts: Array<{ productId: number | null; title: string; units: number; revenueFils: number }>;
+  topCategories: Array<{ category: string; units: number; revenueFils: number }>;
+  sessionsCount: number;
+}
+
+export interface LiveVisitorsSnapshot {
+  activeCount: number;
+  homepageCount: number;
+  productPageCount: number;
+  mostViewedProducts: Array<{ productId: number; title: string; views: number; activeNow: number }>;
+  activeSessions: Array<{
+    sessionId: string;
+    currentPage: string;
+    currentPath: string;
+    productTitle: string | null;
+    trafficSource: string;
+    deviceType: string;
+    country: string;
+    lastSeenAt: string;
+  }>;
+  updatedAt: string;
+}
+
+export function formatAED(fils: number): string {
+  const val = (Number(fils) || 0) / 100;
+  return `AED ${val.toFixed(2).replace(/\.00$/, '')}`;
+}
+
+export function formatAEDFull(fils: number): string {
+  const val = (Number(fils) || 0) / 100;
+  return `AED ${val.toFixed(2)}`;
+}
