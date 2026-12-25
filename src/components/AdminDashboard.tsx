@@ -38,7 +38,13 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import {
+  onAuthStateChanged,
+  sendEmailVerification,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut,
+} from 'firebase/auth';
 import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { apiFetch, getAnalyticsLabel } from '../lib/api';
 import { auth, db, googleProvider } from '../lib/firebase';
@@ -137,6 +143,9 @@ export function AdminDashboard({
   const [authChecking, setAuthChecking] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [seeding, setSeeding] = useState(false);
 
   // Dashboard state
@@ -188,15 +197,20 @@ export function AdminDashboard({
           setAdmin(null);
           return;
         }
+        if (!user.emailVerified) {
+          setAuthError('Your email is not verified yet. Please open the verification link sent to your inbox, then sign in again.');
+          setToken(null);
+          setAdmin(null);
+          await signOut(auth).catch(() => {});
+          return;
+        }
         let allowed = false;
-        if (user.emailVerified) {
-          try {
-            // Verified server-side by Firestore Security Rules (isAdmin())
-            await getDocs(query(collection(db, 'orders'), limit(1)));
-            allowed = true;
-          } catch {
-            allowed = false;
-          }
+        try {
+          // Verified server-side by Firestore Security Rules (isAdmin())
+          await getDocs(query(collection(db, 'orders'), limit(1)));
+          allowed = true;
+        } catch {
+          allowed = false;
         }
         if (!allowed) {
           setAuthError('Access denied. Please sign in with the authorized store owner account.');
@@ -291,6 +305,45 @@ export function AdminDashboard({
         );
       } else {
         setAuthError(msg || 'Google sign-in cancelled or failed.');
+      }
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handlePasswordSignIn = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const email = loginEmail.trim();
+    const password = loginPassword;
+    if (!email || !password) {
+      setAuthError('Please enter both email and password.');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthError(null);
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      if (!cred.user.emailVerified) {
+        await sendEmailVerification(cred.user).catch(() => {});
+      }
+      setLoginPassword('');
+    } catch (err) {
+      const code = (err as { code?: string })?.code || '';
+      if (code === 'auth/operation-not-allowed') {
+        setAuthError(
+          'Email/Password sign-in is not enabled in Firebase yet. Enable it in Firebase Console → Authentication → Sign-in method → Email/Password.',
+        );
+      } else if (
+        code === 'auth/invalid-credential' ||
+        code === 'auth/wrong-password' ||
+        code === 'auth/user-not-found' ||
+        code === 'auth/invalid-email'
+      ) {
+        setAuthError('Invalid email or password.');
+      } else if (code === 'auth/too-many-requests') {
+        setAuthError('Too many failed attempts. Please wait a moment and try again.');
+      } else {
+        setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
       }
     } finally {
       setAuthBusy(false);
@@ -450,7 +503,7 @@ export function AdminDashboard({
           </div>
           <h1 className="text-xl font-bold text-slate-900">Store Admin Sign In</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Sign in with your authorized Google account to manage live products, Hero banner, orders, pixels, and settings.
+            Sign in with your authorized email and password or Google account to manage products, orders, Hero banner, and settings.
           </p>
 
           {authError && (
@@ -459,11 +512,67 @@ export function AdminDashboard({
             </div>
           )}
 
+          <form onSubmit={handlePasswordSignIn} className="mt-5 space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700" htmlFor="admin-email">
+                Email
+              </label>
+              <input
+                id="admin-email"
+                type="email"
+                autoComplete="username"
+                required
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="Enter admin email"
+                className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-100"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700" htmlFor="admin-password">
+                Password
+              </label>
+              <div className="relative">
+                <input
+                  id="admin-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  value={loginPassword}
+                  onChange={(e) => setLoginPassword(e.target.value)}
+                  placeholder="Enter password"
+                  className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 pr-14 text-sm text-slate-900 outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-blue-100"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[11px] font-semibold text-slate-500 hover:text-slate-800"
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={authBusy}
+              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] text-sm font-semibold text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
+            >
+              {authBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+              Sign in with Password
+            </button>
+          </form>
+
+          <div className="my-4 flex items-center gap-3 text-[11px] font-semibold uppercase tracking-wide text-slate-400">
+            <span className="h-px flex-1 bg-slate-200" />
+            or
+            <span className="h-px flex-1 bg-slate-200" />
+          </div>
+
           <button
             type="button"
             onClick={handleGoogleSignIn}
             disabled={authBusy}
-            className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] text-sm font-semibold text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
+            className="flex h-11 w-full items-center justify-center gap-2 rounded-lg border border-slate-300 bg-white text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:opacity-50"
           >
             {authBusy && <Loader2 className="h-4 w-4 animate-spin" />}
             Sign in with Google
