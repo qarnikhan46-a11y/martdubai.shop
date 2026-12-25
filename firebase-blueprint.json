@@ -7,7 +7,7 @@
       "properties": {
         "storeName": { "type": "string", "maxLength": 100 },
         "websiteTitle": { "type": "string", "maxLength": 160 },
-        "logoUrl": { "type": "string", "maxLength": 2048 },
+        "logoUrl": { "type": "string", "maxLength": 200000 },
         "announcementEnabled": { "type": "boolean" },
         "announcementText": { "type": "string", "maxLength": 300 },
         "contactEmail": { "type": "string", "maxLength": 160 },

@@ -69,7 +69,7 @@ service cloud.firestore {
         ])
         && d.storeName is string && d.storeName.size() >= 1 && d.storeName.size() <= 100
         && d.websiteTitle is string && d.websiteTitle.size() <= 160
-        && isValidOptStr(d, 'logoUrl', 2048)
+        && isValidOptStr(d, 'logoUrl', 200000)
         && isValidOptBool(d, 'announcementEnabled')
         && isValidOptStr(d, 'announcementText', 300)
         && isValidOptStr(d, 'contactEmail', 160)

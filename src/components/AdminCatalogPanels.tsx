@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, buildWhatsAppUrl, uploadImageFile } from '../lib/api';
 import { getCurrencyByCode, GLOBAL_CURRENCIES } from '../shared/currencies';
+import { ImageDropZone } from './ImageDropZone';
 import {
   formatAEDFull,
   setActiveCurrency,
@@ -433,8 +434,14 @@ export function AdminProductsPanel({
               </button>
             </div>
             <div className="flex-1 space-y-5 overflow-y-auto p-5 text-sm">
-              {/* Prominent Product Images Upload Section (Top of modal!) */}
-              <div className="rounded-xl border-2 border-dashed border-slate-300 bg-slate-50/70 p-4">
+              {/* Prominent Product Images Drag & Drop Upload Section (Top of modal!) */}
+              <ImageDropZone
+                multiple
+                uploading={uploading}
+                disabled={editing.images.length >= MAX_PRODUCT_IMAGES}
+                onFiles={(files) => handleUploadImages(files)}
+                className="p-4"
+              >
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
@@ -443,7 +450,7 @@ export function AdminProductsPanel({
                         {editing.images.length} / {MAX_PRODUCT_IMAGES} Images
                       </span>
                     </div>
-                    <p className="text-xs text-slate-500">Upload up to 10 clear product photos (PNG, JPG, WebP — max 5 MB each).</p>
+                    <p className="text-xs text-slate-500">Drag &amp; drop or upload up to 10 clear product photos (PNG, JPG, WebP — max 5 MB each).</p>
                   </div>
                   <label className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-bold text-white shadow-sm transition ${editing.images.length >= MAX_PRODUCT_IMAGES || uploading ? 'cursor-not-allowed bg-slate-400' : 'cursor-pointer bg-[#008060] hover:bg-[#006e52]'}`}>
                     {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
@@ -509,7 +516,7 @@ export function AdminProductsPanel({
                 ) : (
                   <label className="mt-3 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-white py-6 text-center transition hover:border-[#008060]">
                     <Upload className="h-6 w-6 text-slate-400" />
-                    <span className="mt-1.5 text-xs font-bold text-slate-700">Click to select product photos from your phone or computer</span>
+                    <span className="mt-1.5 text-xs font-bold text-slate-700">Drag &amp; drop photos here, or click to browse</span>
                     <span className="mt-0.5 text-[11px] text-slate-400">Stored permanently in your store database</span>
                     <input
                       type="file"
@@ -542,7 +549,7 @@ export function AdminProductsPanel({
                     + Add URL
                   </button>
                 </div>
-              </div>
+              </ImageDropZone>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="sm:col-span-2">
@@ -1044,27 +1051,20 @@ export function AdminCollectionsPanel({
             onChange={(e) => setForm({ ...form, description: e.target.value })}
             className="w-full rounded-lg border border-slate-300 p-3 text-sm"
           />
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-700">Category Image</span>
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#008060] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#006e52]">
-                {uploadingCatImg ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
-                Upload Image
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    if (f) handleUploadCategoryImage(f);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <span className="block text-xs font-semibold text-slate-700">Category Image</span>
+            <ImageDropZone
+              compact
+              uploading={uploadingCatImg}
+              onFiles={(files) => {
+                const f = Array.from(files)[0];
+                if (f) handleUploadCategoryImage(f);
+              }}
+              label="Drag & drop category image, or click to upload"
+            />
             {form.imageUrl && (
-              <div className="mb-2 flex items-center gap-3 rounded-lg bg-white p-2 border border-slate-200">
-                <img src={form.imageUrl} alt="Category preview" className="h-14 w-14 rounded-lg object-contain bg-slate-50" referrerPolicy="no-referrer" />
+              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2">
+                <img src={form.imageUrl} alt="Category preview" className="h-14 w-14 rounded-lg bg-slate-50 object-contain" referrerPolicy="no-referrer" />
                 <button
                   type="button"
                   onClick={() => setForm({ ...form, imageUrl: '' })}
@@ -1705,6 +1705,8 @@ export function AdminCustomizationPanel({
 }) {
   const [form, setForm] = useState<StoreSettings>(settings);
   const [saving, setSaving] = useState(false);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
   const [heroIds, setHeroIds] = useState<number[]>(() =>
     [...products]
       .filter((p) => p.showInHero)
@@ -1748,12 +1750,28 @@ export function AdminCustomizationPanel({
   };
 
   const handleLogoUpload = async (file: File) => {
+    setUploadingLogo(true);
     try {
       const url = await uploadImageFile(file, token);
-      setForm({ ...form, logoUrl: url });
+      setForm((prev) => ({ ...prev, logoUrl: url }));
       notify('Logo uploaded. Click Save Changes to publish.');
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Upload failed', true);
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleBannerUpload = async (file: File) => {
+    setUploadingBanner(true);
+    try {
+      const url = await uploadImageFile(file, token);
+      setBanForm((prev: any) => ({ ...prev, imageUrl: url }));
+      notify('Banner image uploaded.');
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Upload failed', true);
+    } finally {
+      setUploadingBanner(false);
     }
   };
 
@@ -1984,15 +2002,30 @@ export function AdminCustomizationPanel({
             <label className="mb-1 block text-xs font-semibold text-slate-600">Website Title</label>
             <input value={form.websiteTitle} onChange={(e) => setForm({ ...form, websiteTitle: e.target.value })} className="h-10 w-full rounded-lg border border-slate-300 px-3" />
           </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Store Logo</label>
-            <div className="flex items-center gap-2">
-              <input value={form.logoUrl} onChange={(e) => setForm({ ...form, logoUrl: e.target.value })} placeholder="URL or upload image" className="h-10 flex-1 rounded-lg border border-slate-300 px-3 text-xs" />
-              <label className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-50">
-                <Upload className="h-3.5 w-3.5" /> Upload
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => e.target.files?.[0] && handleLogoUpload(e.target.files[0])} />
-              </label>
-            </div>
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-600">Store Logo</label>
+            <ImageDropZone
+              compact
+              uploading={uploadingLogo}
+              onFiles={(files) => {
+                const f = Array.from(files)[0];
+                if (f) handleLogoUpload(f);
+              }}
+              label="Drag & drop store logo, or click to upload"
+            />
+            {form.logoUrl && (
+              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <img src={form.logoUrl} alt="Logo preview" className="h-10 w-auto max-w-[120px] rounded object-contain" referrerPolicy="no-referrer" />
+                <button
+                  type="button"
+                  onClick={() => setForm({ ...form, logoUrl: '' })}
+                  className="text-xs font-semibold text-red-600 hover:underline"
+                >
+                  Remove logo
+                </button>
+              </div>
+            )}
+            <input value={form.logoUrl} onChange={(e) => setForm({ ...form, logoUrl: e.target.value })} placeholder="Or paste logo URL (optional)" className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs" />
           </div>
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
             <input type="checkbox" checked={form.announcementEnabled} onChange={(e) => setForm({ ...form, announcementEnabled: e.target.checked })} />
@@ -2050,23 +2083,29 @@ export function AdminCustomizationPanel({
           <h3 className="font-bold text-slate-900">{banForm.id ? 'Edit banner' : 'Add homepage banner'}</h3>
           <input required value={banForm.title} onChange={(e) => setBanForm({ ...banForm, title: e.target.value })} placeholder="Banner heading" className="h-10 w-full rounded-lg border border-slate-300 px-3" />
           <textarea rows={2} value={banForm.subtitle} onChange={(e) => setBanForm({ ...banForm, subtitle: e.target.value })} placeholder="Banner description" className="w-full rounded-lg border border-slate-300 p-2.5 text-xs" />
-          <div className="flex gap-2">
-            <input value={banForm.imageUrl} onChange={(e) => setBanForm({ ...banForm, imageUrl: e.target.value })} placeholder="Image URL" className="h-10 flex-1 rounded-lg border border-slate-300 px-3 text-xs" />
-            <label className="inline-flex h-10 cursor-pointer items-center rounded-lg border border-slate-300 px-3 text-xs font-semibold hover:bg-slate-50">
-              Upload
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={async (e) => {
-                  const f = e.target.files?.[0];
-                  if (f) {
-                    const url = await uploadImageFile(f, token);
-                    setBanForm({ ...banForm, imageUrl: url });
-                  }
-                }}
-              />
-            </label>
+          <div className="space-y-2">
+            <ImageDropZone
+              compact
+              uploading={uploadingBanner}
+              onFiles={(files) => {
+                const f = Array.from(files)[0];
+                if (f) handleBannerUpload(f);
+              }}
+              label="Drag & drop banner image, or click to upload"
+            />
+            {banForm.imageUrl && (
+              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
+                <img src={banForm.imageUrl} alt="Banner preview" className="h-12 w-16 rounded object-contain" referrerPolicy="no-referrer" />
+                <button
+                  type="button"
+                  onClick={() => setBanForm({ ...banForm, imageUrl: '' })}
+                  className="text-xs font-semibold text-red-600 hover:underline"
+                >
+                  Remove image
+                </button>
+              </div>
+            )}
+            <input value={banForm.imageUrl} onChange={(e) => setBanForm({ ...banForm, imageUrl: e.target.value })} placeholder="Or paste image URL (optional)" className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs" />
           </div>
           <div className="grid grid-cols-2 gap-2">
             <input value={banForm.ctaLabel} onChange={(e) => setBanForm({ ...banForm, ctaLabel: e.target.value })} placeholder="Button label" className="h-9 rounded-lg border border-slate-300 px-2.5 text-xs" />

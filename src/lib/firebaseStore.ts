@@ -1364,7 +1364,7 @@ export async function handleFirebaseApiRequest<T = any>(
   const pickSettings = (s: StoreSettings, heroIds: number[]) => ({
     storeName: String(s.storeName || 'MART DUBAI.SHOP').slice(0, 100),
     websiteTitle: String(s.websiteTitle || s.storeName || '').slice(0, 160),
-    logoUrl: String(s.logoUrl || '').slice(0, 2048),
+    logoUrl: String(s.logoUrl || '').slice(0, 200000),
     announcementEnabled: Boolean(s.announcementEnabled),
     announcementText: String(s.announcementText || '').slice(0, 300),
     contactEmail: String(s.contactEmail || '').slice(0, 160),

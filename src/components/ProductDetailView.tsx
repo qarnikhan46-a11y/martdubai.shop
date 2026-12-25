@@ -9,6 +9,8 @@ import {
   ShoppingBag,
   Truck,
   Zap,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import {
   formatAED,
@@ -46,7 +48,10 @@ export function ProductDetailView({
     activeBundles.find((b) => b.isPopular) || activeBundles[0] || null;
 
   const [selectedImage, setSelectedImage] = useState(0);
+  const [zoomActive, setZoomActive] = useState(false);
+  const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const touchStartX = useRef<number | null>(null);
+  const galleryRef = useRef<HTMLDivElement | null>(null);
   const [selectedBundleId, setSelectedBundleId] = useState<number | null>(
     defaultBundle?.id ?? null,
   );
@@ -56,6 +61,8 @@ export function ProductDetailView({
 
   useEffect(() => {
     setSelectedImage(0);
+    setZoomActive(false);
+    setZoomOrigin({ x: 50, y: 50 });
     const nextDefault =
       product.bundles.find((b) => b.isActive && b.isPopular) ||
       product.bundles.find((b) => b.isActive) ||
@@ -70,6 +77,11 @@ export function ProductDetailView({
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [product, settings.storeName]);
+
+  useEffect(() => {
+    setZoomActive(false);
+    setZoomOrigin({ x: 50, y: 50 });
+  }, [selectedImage]);
 
   const selectedBundle =
     activeBundles.find((b) => b.id === selectedBundleId) || null;
@@ -109,6 +121,39 @@ export function ProductDetailView({
         {/* Large Multi-Image 3D Gallery (supports up to 10 images with swipe & arrows) */}
         <div className="lg:col-span-6">
           <div
+            ref={galleryRef}
+            onMouseEnter={(e) => {
+              if (!primaryImg) return;
+              if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+                const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+                setZoomOrigin({ x, y });
+                setZoomActive(true);
+              }
+            }}
+            onMouseMove={(e) => {
+              if (!primaryImg) return;
+              if (window.matchMedia('(hover: hover) and (pointer: fine)').matches) {
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+                const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+                setZoomOrigin({ x, y });
+                if (!zoomActive) setZoomActive(true);
+              }
+            }}
+            onMouseLeave={() => {
+              setZoomActive(false);
+              setZoomOrigin({ x: 50, y: 50 });
+            }}
+            onClick={(e) => {
+              if (!primaryImg) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+              const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+              setZoomOrigin({ x, y });
+              setZoomActive((prev) => !prev);
+            }}
             onTouchStart={(e) => {
               touchStartX.current = e.touches[0]?.clientX ?? null;
             }}
@@ -122,11 +167,19 @@ export function ProductDetailView({
                 );
               }
             }}
-            className="panel-3d stage-3d-pedestal flex aspect-square items-center justify-center overflow-hidden rounded-3xl p-6 sm:p-10"
+            className={`panel-3d stage-3d-pedestal relative flex aspect-square items-center justify-center overflow-hidden rounded-3xl p-6 sm:p-10 ${
+              primaryImg ? (zoomActive ? 'cursor-zoom-out' : 'cursor-zoom-in') : ''
+            }`}
           >
             {onSale && (
-              <span className="absolute left-3 top-3 z-10 rounded-md bg-[#E11D48] px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-sm sm:left-4 sm:top-4">
+              <span className="pointer-events-none absolute left-3 top-3 z-20 rounded-md bg-[#E11D48] px-2.5 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-sm sm:left-4 sm:top-4">
                 Sale
+              </span>
+            )}
+            {primaryImg && (
+              <span className="pointer-events-none absolute bottom-3.5 left-3.5 z-20 inline-flex items-center gap-1.5 rounded-lg bg-[#0B132B]/75 px-2.5 py-1 text-[11px] font-bold text-white backdrop-blur-sm transition">
+                {zoomActive ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
+                <span>{zoomActive ? 'Zoomed' : 'Hover to zoom'}</span>
               </span>
             )}
             {product.images.length > 1 && (
@@ -134,22 +187,26 @@ export function ProductDetailView({
                 <button
                   type="button"
                   aria-label="Previous image"
-                  onClick={() =>
-                    setSelectedImage((prev) => (prev - 1 + product.images.length) % product.images.length)
-                  }
-                  className="btn-3d-soft absolute left-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedImage((prev) => (prev - 1 + product.images.length) % product.images.length);
+                  }}
+                  className="btn-3d-soft absolute left-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
                 <button
                   type="button"
                   aria-label="Next image"
-                  onClick={() => setSelectedImage((prev) => (prev + 1) % product.images.length)}
-                  className="btn-3d-soft absolute right-3 top-1/2 z-10 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedImage((prev) => (prev + 1) % product.images.length);
+                  }}
+                  className="btn-3d-soft absolute right-3 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
-                <span className="absolute bottom-3.5 right-3.5 z-10 rounded-lg bg-[#0B132B]/80 px-2.5 py-1 text-[11px] font-bold text-white tabular-nums backdrop-blur-sm">
+                <span className="pointer-events-none absolute bottom-3.5 right-3.5 z-20 rounded-lg bg-[#0B132B]/80 px-2.5 py-1 text-[11px] font-bold text-white tabular-nums backdrop-blur-sm">
                   {selectedImage + 1} / {product.images.length}
                 </span>
               </>
@@ -158,7 +215,12 @@ export function ProductDetailView({
               <img
                 src={primaryImg}
                 alt={product.images[selectedImage]?.altText || product.title}
-                className="h-full w-full object-contain transition-transform duration-300 ease-out hover:-translate-y-1 hover:scale-105"
+                style={{
+                  transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
+                  transform: zoomActive ? 'scale(2.35)' : 'scale(1)',
+                }}
+                className="h-full w-full select-none object-contain transition-transform duration-150 ease-out will-change-transform"
+                draggable={false}
                 referrerPolicy="no-referrer"
               />
             ) : product.foilIndex !== null ? (
