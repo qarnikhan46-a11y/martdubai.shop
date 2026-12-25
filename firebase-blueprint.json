@@ -1,0 +1,252 @@
+{
+  "entities": {
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Global storefront settings, announcements, UAE contact info, section layout, WhatsApp config, pixels, and hero product IDs.",
+      "type": "object",
+      "properties": {
+        "storeName": { "type": "string", "maxLength": 100 },
+        "websiteTitle": { "type": "string", "maxLength": 160 },
+        "logoUrl": { "type": "string", "maxLength": 2048 },
+        "announcementEnabled": { "type": "boolean" },
+        "announcementText": { "type": "string", "maxLength": 300 },
+        "contactEmail": { "type": "string", "maxLength": 160 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "contactAddress": { "type": "string", "maxLength": 300 },
+        "footerAbout": { "type": "string", "maxLength": 600 },
+        "footerCopyright": { "type": "string", "maxLength": 200 },
+        "currency": { "type": "string", "maxLength": 10 },
+        "currencyLabel": { "type": "string", "maxLength": 16 },
+        "shippingFeeFils": { "type": "integer" },
+        "freeDeliveryLabel": { "type": "string", "maxLength": 120 },
+        "codBadgeText": { "type": "string", "maxLength": 120 },
+        "sections": { "type": "array" },
+        "whatsapp": { "type": "object" },
+        "pixels": { "type": "object" },
+        "heroProductIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["storeName", "websiteTitle", "currency", "shippingFeeFils", "sections", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Store product category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "name": { "type": "string", "maxLength": 120 },
+        "slug": { "type": "string", "maxLength": 140 },
+        "description": { "type": "string", "maxLength": 500 },
+        "imageUrl": { "type": "string", "maxLength": 200000 },
+        "sortOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "sortOrder", "isActive", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "E-commerce product with up to 10 images, variants, and bundle offers.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "title": { "type": "string", "maxLength": 180 },
+        "slug": { "type": "string", "maxLength": 200 },
+        "sku": { "type": "string", "maxLength": 80 },
+        "shortDesc": { "type": "string", "maxLength": 500 },
+        "description": { "type": "string", "maxLength": 6000 },
+        "ingredients": { "type": "string", "maxLength": 2000 },
+        "allergensHas": { "type": "string", "maxLength": 500 },
+        "allergensMay": { "type": "string", "maxLength": 500 },
+        "categoryId": { "type": "integer" },
+        "regularPriceFils": { "type": "integer" },
+        "salePriceFils": { "type": "integer" },
+        "effectivePriceFils": { "type": "integer" },
+        "stockQty": { "type": "integer" },
+        "trackInventory": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "draft", "archived"] },
+        "isFeatured": { "type": "boolean" },
+        "showInHero": { "type": "boolean" },
+        "heroSortOrder": { "type": "integer" },
+        "tags": { "type": "array" },
+        "coat": { "type": "string", "maxLength": 160 },
+        "stageColor": { "type": "string", "maxLength": 40 },
+        "proteinLabel": { "type": "string", "maxLength": 60 },
+        "seoTitle": { "type": "string", "maxLength": 200 },
+        "seoDescription": { "type": "string", "maxLength": 400 },
+        "sortOrder": { "type": "integer" },
+        "images": { "type": "array" },
+        "variants": { "type": "array" },
+        "bundles": { "type": "array" },
+        "foilIndex": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "slug", "regularPriceFils", "effectivePriceFils", "status", "images", "updatedAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Promotional storefront banner.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "title": { "type": "string", "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 320 },
+        "imageUrl": { "type": "string", "maxLength": 200000 },
+        "ctaLabel": { "type": "string", "maxLength": 80 },
+        "ctaLink": { "type": "string", "maxLength": 400 },
+        "badgeText": { "type": "string", "maxLength": 60 },
+        "bgColor": { "type": "string", "maxLength": 40 },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "sortOrder", "isActive", "updatedAt"]
+    },
+    "DealSection": {
+      "title": "DealSection",
+      "description": "Deals & special offer collection section.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "title": { "type": "string", "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "slotLimit": { "type": "integer" },
+        "sortOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "items": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "slotLimit", "sortOrder", "isActive", "items", "updatedAt"]
+    },
+    "Discount": {
+      "title": "Discount",
+      "description": "Coupon discount code definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "code": { "type": "string", "maxLength": 40, "pattern": "^[A-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["percent", "fixed"] },
+        "value": { "type": "integer" },
+        "minOrderFils": { "type": "integer" },
+        "maxDiscountFils": { "type": "integer" },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "usageLimit": { "type": "integer" },
+        "usedCount": { "type": "integer" },
+        "scope": { "type": "string", "enum": ["all", "products", "categories"] },
+        "scopeIds": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "type", "value", "isActive", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Private customer Cash on Delivery order (contains PII; readable only by Admin).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "trackKey": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "deliveryAddress": { "type": "string", "maxLength": 500 },
+        "paymentMethod": { "type": "string", "enum": ["Cash on Delivery"] },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Confirmed", "Processing", "Shipped", "Out for Delivery", "Delivered", "Cancelled", "Failed"]
+        },
+        "subtotalFils": { "type": "integer" },
+        "discountFils": { "type": "integer" },
+        "shippingFils": { "type": "integer" },
+        "totalFils": { "type": "integer" },
+        "couponCode": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "isArchived": { "type": "boolean" },
+        "items": { "type": "array" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "orderNumber", "trackKey", "customerName", "customerPhone", "deliveryAddress", "paymentMethod", "status", "subtotalFils", "discountFils", "shippingFils", "totalFils", "items", "history", "isArchived", "createdAt", "updatedAt"]
+    },
+    "OrderTrack": {
+      "title": "OrderTrack",
+      "description": "PII-free public order tracking mirror keyed by SHA-256 hash of orderNumber:phone.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "orderNumber": { "type": "string", "maxLength": 40 },
+        "status": {
+          "type": "string",
+          "enum": ["Pending", "Confirmed", "Processing", "Shipped", "Out for Delivery", "Delivered", "Cancelled", "Failed"]
+        },
+        "paymentMethod": { "type": "string", "enum": ["Cash on Delivery"] },
+        "subtotalFils": { "type": "integer" },
+        "discountFils": { "type": "integer" },
+        "shippingFils": { "type": "integer" },
+        "totalFils": { "type": "integer" },
+        "couponCode": { "type": "string", "maxLength": 40 },
+        "items": { "type": "array" },
+        "history": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "orderNumber", "status", "paymentMethod", "subtotalFils", "discountFils", "shippingFils", "totalFils", "items", "history", "createdAt", "updatedAt"]
+    },
+    "Visitor": {
+      "title": "Visitor",
+      "description": "Anonymous live visitor session heartbeat for Admin live view.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "page": { "type": "string", "maxLength": 140 },
+        "path": { "type": "string", "maxLength": 240 },
+        "productId": { "type": "integer" },
+        "isActive": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "page", "path", "isActive", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/store/{docId}": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Global store configuration (settings doc)."
+    },
+    "/categories/{catId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Storefront categories."
+    },
+    "/products/{prodId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Storefront products."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Promotional banners."
+    },
+    "/dealSections/{dealId}": {
+      "schema": { "$ref": "#/entities/DealSection" },
+      "description": "Deals & special offer sections."
+    },
+    "/discounts/{discId}": {
+      "schema": { "$ref": "#/entities/Discount" },
+      "description": "Coupon discount codes keyed by uppercase code."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer COD orders (PII isolated, Admin-only read)."
+    },
+    "/orderTrack/{trackKey}": {
+      "schema": { "$ref": "#/entities/OrderTrack" },
+      "description": "PII-free tracking lookup mirror keyed by SHA-256 hash."
+    },
+    "/visitors/{sessionId}": {
+      "schema": { "$ref": "#/entities/Visitor" },
+      "description": "Anonymous live visitor heartbeats (Admin-only read)."
+    }
+  }
+}

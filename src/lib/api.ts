@@ -8,6 +8,7 @@ import type {
   Product,
   StoreSettings,
 } from '../shared/types';
+import { handleFirebaseApiRequest, pingVisitorInFirebase } from './firebaseStore';
 
 export interface StorefrontPayload {
   settings: StoreSettings;
@@ -17,10 +18,8 @@ export interface StorefrontPayload {
   heroProducts: Product[];
   dealSections: DealSection[];
   bestSellerIds: number[];
+  _needsSeed?: boolean;
 }
-
-const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
-let staticMode = false;
 
 export class StaticHostError extends Error {
   constructor(message: string) {
@@ -29,70 +28,33 @@ export class StaticHostError extends Error {
   }
 }
 
-export function apiUrl(path: string): string {
-  if (!path.startsWith('/')) return path;
-  return API_BASE ? `${API_BASE}${path}` : path;
-}
-
 export function isGitHubPagesWithoutApi(): boolean {
-  if (typeof window === 'undefined' || API_BASE) return false;
-  return window.location.hostname.endsWith('.github.io');
+  return false;
 }
 
-export function setStaticMode(enabled: boolean): void {
-  staticMode = enabled;
+export function setStaticMode(_enabled: boolean): void {
+  // Firebase Firestore powers every deployment (including GitHub Pages)
 }
 
 export function isStaticMode(): boolean {
-  return staticMode;
+  return false;
 }
 
 export function hasExternalApiBase(): boolean {
-  return Boolean(API_BASE);
+  return true;
 }
 
 export async function apiFetch<T = any>(
   url: string,
   options: RequestInit = {},
-  token?: string | null,
+  _token?: string | null,
 ): Promise<T> {
-  const headers = new Headers(options.headers);
-  if (token) {
-    headers.set('Authorization', `Bearer ${token}`);
+  if (url.startsWith('/api/')) {
+    return handleFirebaseApiRequest<T>(url, options);
   }
-  if (options.body && typeof options.body === 'string' && !headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  const targetUrl = url.startsWith('/api/') ? apiUrl(url) : url;
-  const res = await fetch(targetUrl, { ...options, headers });
-  const text = await res.text();
-  const contentType = res.headers.get('content-type') || '';
-  let data: any = null;
-  let parseFailed = false;
-  try {
-    data = text ? JSON.parse(text) : null;
-  } catch {
-    parseFailed = true;
-    data = { error: text || 'Unexpected server response.' };
-  }
-  if (!res.ok) {
-    if (url.startsWith('/api/') && res.status === 404 && contentType.includes('text/html')) {
-      throw new StaticHostError(
-        'Backend API server is not connected. Showing static catalog preview on GitHub Pages.',
-      );
-    }
-    throw new Error(
-      typeof data?.error === 'string' && !data.error.trim().startsWith('<')
-        ? data.error
-        : `Request failed (${res.status})`,
-    );
-  }
-  if (parseFailed || (url.startsWith('/api/') && contentType.includes('text/html'))) {
-    throw new StaticHostError(
-      'Backend API server is not connected. Showing static catalog preview.',
-    );
-  }
-  return data as T;
+  const res = await fetch(url, options);
+  if (!res.ok) throw new Error(`Request failed (${res.status})`);
+  return (await res.json()) as T;
 }
 
 export function getVisitorSessionId(): string {
@@ -118,50 +80,25 @@ export function sendVisitorHeartbeat(payload: {
   productId?: number | null;
   isNewPageView?: boolean;
 }) {
-  if (staticMode || isGitHubPagesWithoutApi()) return;
   const sessionId = getVisitorSessionId();
-  fetch(apiUrl('/api/visitors/heartbeat'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      sessionId,
-      page: payload.page,
-      path: payload.path,
-      productId: payload.productId ?? null,
-      referrer: document.referrer || '',
-      isNewPageView: Boolean(payload.isNewPageView),
-    }),
-    keepalive: true,
-  }).catch(() => {});
+  void pingVisitorInFirebase({
+    sessionId,
+    page: payload.page,
+    path: payload.path,
+    productId: payload.productId ?? null,
+  });
 }
 
 export function sendVisitorEvent(
-  eventType: 'add_to_cart' | 'checkout_open' | 'product_view' | 'page_view',
-  path: string,
-  productId?: number | null,
+  _eventType: 'add_to_cart' | 'checkout_open' | 'product_view' | 'page_view',
+  _path: string,
+  _productId?: number | null,
 ) {
-  if (staticMode || isGitHubPagesWithoutApi()) return;
-  const sessionId = getVisitorSessionId();
-  fetch(apiUrl('/api/visitors/event'), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      sessionId,
-      eventType,
-      path,
-      productId: productId ?? null,
-    }),
-    keepalive: true,
-  }).catch(() => {});
+  // Avoid extra Firestore writes on every click to preserve free-tier quota
 }
 
 export function sendVisitorLeave() {
-  if (staticMode || isGitHubPagesWithoutApi()) return;
-  const sessionId = getVisitorSessionId();
-  if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
-    const blob = new Blob([JSON.stringify({ sessionId })], { type: 'application/json' });
-    navigator.sendBeacon(apiUrl('/api/visitors/leave'), blob);
-  }
+  // Handled automatically by last-seen cutoff window in Admin live visitors view
 }
 
 export function buildWhatsAppUrl(phone: string, message: string): string {
@@ -177,7 +114,31 @@ export async function fileToDataUrl(file: File): Promise<string> {
       return reject(new Error('Image must be 5 MB or smaller.'));
     }
     const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onload = () => {
+      const rawUrl = String(reader.result || '');
+      // Compress large images down to a compact WebP/JPEG so they fit comfortably in Firestore (< 140 KB)
+      if (rawUrl.length <= 140_000) {
+        resolve(rawUrl);
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 640;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve(rawUrl);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/webp', 0.72));
+      };
+      img.onerror = () => resolve(rawUrl);
+      img.src = rawUrl;
+    };
     reader.onerror = () => reject(new Error('Could not read file.'));
     reader.readAsDataURL(file);
   });

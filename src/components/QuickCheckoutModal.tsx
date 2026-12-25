@@ -197,13 +197,6 @@ export function QuickCheckoutModal({
       return;
     }
 
-    if (isStaticMode()) {
-      setError(
-        `Online order submission requires the live Node.js server. To order now, please email ${settings.contactEmail || 'Martdubaishop@gmail.com'}.`,
-      );
-      return;
-    }
-
     const combinedAddress = `${cleanEmirate} — ${cleanAddr}`;
 
     setSubmitting(true);

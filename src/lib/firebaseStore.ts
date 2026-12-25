@@ -1,0 +1,1559 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  Timestamp,
+  updateDoc,
+  writeBatch,
+} from 'firebase/firestore';
+import { STOREFRONT_FALLBACK } from '../data/storefrontFallback';
+import { extractPixelId, type PixelPlatform } from '../shared/pixels';
+import type {
+  AnalyticsSummary,
+  Banner,
+  BundleOffer,
+  Category,
+  Customer,
+  DealSection,
+  DealSectionItem,
+  DiscountCode,
+  LiveVisitorsSnapshot,
+  Order,
+  OrderItem,
+  OrderStatus,
+  Product,
+  ProductImage,
+  ProductVariant,
+  StoreSettings,
+} from '../shared/types';
+import { ADMIN_EMAIL, auth, db, handleFirestoreError, OperationType } from './firebase';
+
+function toIso(val: unknown): string {
+  if (!val) return new Date().toISOString();
+  if (typeof val === 'string') return val;
+  if (val instanceof Timestamp) return val.toDate().toISOString();
+  if (typeof val === 'object' && val !== null && 'seconds' in val) {
+    return new Date(Number((val as { seconds: number }).seconds) * 1000).toISOString();
+  }
+  return new Date().toISOString();
+}
+
+function nextNumericId(): number {
+  return Math.max(1, Date.now() * 100 + Math.floor(Math.random() * 100));
+}
+
+function slugify(text: string): string {
+  return (text || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 120) || `item-${Date.now()}`;
+}
+
+export function normalizePhoneForTrack(phone: string): string {
+  const digits = (phone || '').replace(/[^\d]/g, '');
+  if (digits.startsWith('00971')) return digits.slice(5);
+  if (digits.startsWith('971')) return digits.slice(3);
+  if (digits.startsWith('0')) return digits.slice(1);
+  return digits;
+}
+
+export async function computeTrackKey(orderNumber: string, phone: string): Promise<string> {
+  const raw = `${orderNumber.trim().toUpperCase()}:${normalizePhoneForTrack(phone)}`;
+  const buf = new TextEncoder().encode(raw);
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function stripUndefined<T extends Record<string, any>>(obj: T): T {
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v !== undefined) {
+      out[k] = v;
+    }
+  }
+  return out as T;
+}
+
+function sanitizeProductForDoc(p: Product) {
+  const regularPriceFils = Math.max(0, Math.round(Number(p.regularPriceFils) || 0));
+  const salePriceFils =
+    p.salePriceFils !== null && p.salePriceFils !== undefined && Number.isFinite(Number(p.salePriceFils))
+      ? Math.max(0, Math.round(Number(p.salePriceFils)))
+      : null;
+  const effectivePriceFils =
+    salePriceFils !== null && salePriceFils < regularPriceFils ? salePriceFils : regularPriceFils;
+
+  return stripUndefined({
+    id: Math.max(1, Math.round(Number(p.id) || nextNumericId())),
+    title: String(p.title || '').trim().slice(0, 180),
+    slug: String(p.slug || slugify(p.title)).trim().slice(0, 200),
+    sku: String(p.sku || '').trim().slice(0, 80),
+    shortDesc: String(p.shortDesc || '').trim().slice(0, 500),
+    description: String(p.description || '').slice(0, 6000),
+    ingredients: String(p.ingredients || '').slice(0, 2000),
+    allergensHas: String(p.allergensHas || '').slice(0, 500),
+    allergensMay: String(p.allergensMay || '').slice(0, 500),
+    categoryId: p.categoryId !== null && p.categoryId !== undefined ? Math.max(0, Math.round(Number(p.categoryId))) : null,
+    regularPriceFils,
+    salePriceFils,
+    effectivePriceFils,
+    stockQty: Math.max(0, Math.round(Number(p.stockQty) || 0)),
+    trackInventory: Boolean(p.trackInventory),
+    status: (['active', 'draft', 'archived'].includes(p.status) ? p.status : 'active') as Product['status'],
+    isFeatured: Boolean(p.isFeatured),
+    showInHero: Boolean(p.showInHero),
+    heroSortOrder: Math.max(0, Math.round(Number(p.heroSortOrder) || 0)),
+    tags: Array.isArray(p.tags) ? p.tags.map((t) => String(t).trim()).filter(Boolean).slice(0, 30) : [],
+    coat: String(p.coat || '').slice(0, 160),
+    stageColor: String(p.stageColor || '#1D4ED8').slice(0, 40),
+    proteinLabel: String(p.proteinLabel || '').slice(0, 60),
+    seoTitle: String(p.seoTitle || '').slice(0, 200),
+    seoDescription: String(p.seoDescription || '').slice(0, 400),
+    sortOrder: Math.max(0, Math.round(Number(p.sortOrder) || 0)),
+    images: (Array.isArray(p.images) ? p.images : []).slice(0, 10).map((img, i) => ({
+      id: Math.max(1, Math.round(Number(img.id) || i + 1)),
+      productId: Math.max(1, Math.round(Number(p.id) || 1)),
+      url: String(img.url || '').trim().slice(0, 200000),
+      altText: String(img.altText || p.title || '').slice(0, 160),
+      isPrimary: i === 0 ? true : Boolean(img.isPrimary),
+      sortOrder: i,
+    })),
+    variants: (Array.isArray(p.variants) ? p.variants : []).slice(0, 30).map((v, i) => ({
+      id: Math.max(1, Math.round(Number(v.id) || i + 1)),
+      productId: Math.max(1, Math.round(Number(p.id) || 1)),
+      name: String(v.name || 'Standard').slice(0, 120),
+      sku: String(v.sku || '').slice(0, 80),
+      priceFils: Math.max(0, Math.round(Number(v.priceFils) || effectivePriceFils)),
+      stockQty: Math.max(0, Math.round(Number(v.stockQty) || 0)),
+      isActive: v.isActive !== false,
+      sortOrder: i,
+    })),
+    bundles: (Array.isArray(p.bundles) ? p.bundles : []).slice(0, 20).map((b, i) => ({
+      id: Math.max(1, Math.round(Number(b.id) || i + 1)),
+      productId: Math.max(1, Math.round(Number(p.id) || 1)),
+      label: String(b.label || `${b.quantity || 1} Pack`).slice(0, 120),
+      quantity: Math.max(1, Math.round(Number(b.quantity) || 1)),
+      totalPriceFils: Math.max(0, Math.round(Number(b.totalPriceFils) || 0)),
+      unitPriceFils: Math.max(0, Math.round(Number(b.unitPriceFils) || 0)),
+      savingsFils: Math.max(0, Math.round(Number(b.savingsFils) || 0)),
+      badgeText: String(b.badgeText || '').slice(0, 60),
+      isPopular: Boolean(b.isPopular),
+      isActive: b.isActive !== false,
+      sortOrder: i,
+    })),
+    foilIndex: p.foilIndex !== null && p.foilIndex !== undefined ? Math.max(0, Math.round(Number(p.foilIndex))) : null,
+    createdAt: typeof p.createdAt === 'string' ? p.createdAt : new Date().toISOString(),
+    updatedAt: serverTimestamp(),
+  });
+}
+
+function hydrateDealSections(
+  sections: DealSection[],
+  products: Product[],
+): DealSection[] {
+  const byId = new Map(products.map((p) => [p.id, p]));
+  return sections
+    .map((sec) => {
+      const items: DealSectionItem[] = (Array.isArray(sec.items) ? sec.items : [])
+        .map((it) => {
+          const prod = byId.get(it.productId);
+          if (!prod || prod.status !== 'active') return null;
+          const finalDealPriceFils =
+            it.dealPriceFils !== null && it.dealPriceFils !== undefined && it.dealPriceFils >= 0
+              ? it.dealPriceFils
+              : prod.effectivePriceFils;
+          return {
+            ...it,
+            productTitle: prod.title,
+            productSlug: prod.slug,
+            productImage: prod.images[0]?.url || it.productImage || '',
+            regularPriceFils: prod.regularPriceFils,
+            effectivePriceFils: prod.effectivePriceFils,
+            finalDealPriceFils,
+            savingsFils: Math.max(0, prod.regularPriceFils - finalDealPriceFils),
+            stageColor: prod.stageColor,
+            foilIndex: prod.foilIndex,
+            inStock: !prod.trackInventory || prod.stockQty > 0,
+          };
+        })
+        .filter(Boolean) as DealSectionItem[];
+      items.sort((a, b) => (a.slotIndex || 0) - (b.slotIndex || 0));
+      return {
+        ...sec,
+        items,
+        isFull: items.length >= (sec.slotLimit || 10),
+      };
+    })
+    .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+}
+
+function docToProduct(raw: any): Product {
+  return {
+    ...raw,
+    createdAt: toIso(raw.createdAt),
+    updatedAt: toIso(raw.updatedAt),
+    images: Array.isArray(raw.images) ? raw.images : [],
+    variants: Array.isArray(raw.variants) ? raw.variants : [],
+    bundles: Array.isArray(raw.bundles) ? raw.bundles : [],
+    tags: Array.isArray(raw.tags) ? raw.tags : [],
+  } as Product;
+}
+
+function docToOrder(raw: any): Order {
+  return {
+    ...raw,
+    createdAt: toIso(raw.createdAt),
+    updatedAt: toIso(raw.updatedAt),
+    items: Array.isArray(raw.items) ? raw.items : [],
+    history: Array.isArray(raw.history) ? raw.history : [],
+  } as Order;
+}
+
+function docToSettings(raw: any): { settings: StoreSettings; heroProductIds: number[] } {
+  const { updatedAt: _u, heroProductIds, ...rest } = raw || {};
+  const merged: StoreSettings = {
+    ...STOREFRONT_FALLBACK.settings,
+    ...rest,
+    sections: Array.isArray(rest.sections) ? rest.sections : STOREFRONT_FALLBACK.settings.sections,
+    whatsapp: rest.whatsapp || STOREFRONT_FALLBACK.settings.whatsapp,
+    pixels: rest.pixels || STOREFRONT_FALLBACK.settings.pixels,
+  };
+  return {
+    settings: merged,
+    heroProductIds: Array.isArray(heroProductIds)
+      ? heroProductIds.map((id) => Number(id)).filter((n) => Number.isFinite(n))
+      : [],
+  };
+}
+
+export async function fetchStorefrontFromFirebase() {
+  try {
+    const [settingsSnap, catSnap, prodSnap, banSnap, dealSnap] = await Promise.all([
+      getDoc(doc(db, 'store', 'settings')),
+      getDocs(query(collection(db, 'categories'), limit(100))),
+      getDocs(query(collection(db, 'products'), limit(200))),
+      getDocs(query(collection(db, 'banners'), limit(50))),
+      getDocs(query(collection(db, 'dealSections'), limit(50))),
+    ]);
+
+    if (!settingsSnap.exists()) {
+      return {
+        ...STOREFRONT_FALLBACK,
+        _needsSeed: true,
+      };
+    }
+
+    const { settings, heroProductIds } = docToSettings(settingsSnap.data());
+    const allProducts = prodSnap.docs
+      .map((d) => docToProduct(d.data()))
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+    const activeProducts = allProducts.filter((p) => p.status === 'active');
+
+    const categories: Category[] = catSnap.docs
+      .map((d) => {
+        const c = d.data() as Category;
+        return {
+          ...c,
+          productCount: activeProducts.filter((p) => p.categoryId === c.id).length,
+        };
+      })
+      .filter((c) => c.isActive !== false)
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+
+    const banners: Banner[] = banSnap.docs
+      .map((d) => d.data() as Banner)
+      .filter((b) => b.isActive !== false)
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+
+    const rawDeals: DealSection[] = dealSnap.docs
+      .map((d) => ({
+        ...(d.data() as DealSection),
+        createdAt: toIso(d.data().createdAt),
+        updatedAt: toIso(d.data().updatedAt),
+      }))
+      .filter((s) => s.isActive !== false);
+    const dealSections = hydrateDealSections(rawDeals, activeProducts);
+
+    let heroProducts: Product[] = [];
+    if (heroProductIds.length > 0) {
+      const byId = new Map(activeProducts.map((p) => [p.id, p]));
+      heroProducts = heroProductIds.map((id) => byId.get(id)).filter(Boolean) as Product[];
+    } else {
+      heroProducts = activeProducts
+        .filter((p) => p.showInHero)
+        .sort((a, b) => (a.heroSortOrder || 0) - (b.heroSortOrder || 0));
+      if (heroProducts.length === 0) heroProducts = activeProducts.slice(0, 6);
+    }
+
+    const bestSellerIds = activeProducts.filter((p) => p.isFeatured).map((p) => p.id);
+
+    return {
+      settings,
+      categories,
+      banners,
+      products: activeProducts,
+      heroProducts,
+      dealSections,
+      bestSellerIds,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'store/settings');
+  }
+}
+
+export async function seedInitialStoreToFirebase(): Promise<void> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified || user.email !== ADMIN_EMAIL) {
+    throw new Error('Only the verified store owner can initialize store data.');
+  }
+
+  const batch = writeBatch(db);
+  const heroIds = STOREFRONT_FALLBACK.heroProducts.map((p) => p.id);
+
+  batch.set(doc(db, 'store', 'settings'), {
+    ...STOREFRONT_FALLBACK.settings,
+    heroProductIds: heroIds,
+    updatedAt: serverTimestamp(),
+  });
+
+  for (const c of STOREFRONT_FALLBACK.categories) {
+    batch.set(doc(db, 'categories', String(c.id)), {
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || '',
+      imageUrl: c.imageUrl || '',
+      sortOrder: c.sortOrder || 0,
+      isActive: c.isActive !== false,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  for (const p of STOREFRONT_FALLBACK.products) {
+    batch.set(doc(db, 'products', String(p.id)), sanitizeProductForDoc(p));
+  }
+
+  for (const b of STOREFRONT_FALLBACK.banners) {
+    batch.set(doc(db, 'banners', String(b.id)), {
+      id: b.id,
+      title: b.title,
+      subtitle: b.subtitle || '',
+      imageUrl: b.imageUrl || '',
+      ctaLabel: b.ctaLabel || 'Shop Now',
+      ctaLink: b.ctaLink || '/products',
+      badgeText: b.badgeText || '',
+      bgColor: b.bgColor || '#0B132B',
+      isActive: b.isActive !== false,
+      sortOrder: b.sortOrder || 0,
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  for (const ds of STOREFRONT_FALLBACK.dealSections) {
+    batch.set(doc(db, 'dealSections', String(ds.id)), {
+      id: ds.id,
+      title: ds.title,
+      subtitle: ds.subtitle || '',
+      slotLimit: ds.slotLimit || 10,
+      sortOrder: ds.sortOrder || 0,
+      isActive: ds.isActive !== false,
+      items: (ds.items || []).map((it) => ({
+        id: it.id,
+        sectionId: ds.id,
+        productId: it.productId,
+        slotIndex: it.slotIndex || 1,
+        dealPriceFils: it.dealPriceFils ?? null,
+        badgeText: it.badgeText || '',
+      })),
+      createdAt: ds.createdAt || new Date().toISOString(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'store/settings');
+  }
+}
+
+export async function computeQuoteFromFirebase(
+  rawItems: Array<{ productId: number; variantId: number | null; bundleId: number | null; packs: number }>,
+  couponCode?: string | null,
+) {
+  const [settingsSnap, prodSnap] = await Promise.all([
+    getDoc(doc(db, 'store', 'settings')),
+    getDocs(query(collection(db, 'products'), limit(200))),
+  ]);
+
+  const settings = settingsSnap.exists()
+    ? docToSettings(settingsSnap.data()).settings
+    : STOREFRONT_FALLBACK.settings;
+
+  const products =
+    prodSnap.docs.length > 0
+      ? prodSnap.docs.map((d) => docToProduct(d.data()))
+      : STOREFRONT_FALLBACK.products;
+  const byId = new Map(products.map((p) => [p.id, p]));
+
+  const items: Array<{
+    productId: number;
+    productTitle: string;
+    productImage: string;
+    variantId: number | null;
+    variantName: string | null;
+    bundleId: number | null;
+    bundleLabel: string | null;
+    packs: number;
+    quantity: number;
+    unitPriceFils: number;
+    lineTotalFils: number;
+    regularUnitPriceFils: number;
+    bundleSavingsFils: number;
+  }> = [];
+
+  let subtotalFils = 0;
+  let bundleSavingsFils = 0;
+
+  for (const r of rawItems) {
+    const prod = byId.get(Number(r.productId));
+    if (!prod) continue;
+    const packs = Math.max(1, Math.min(50, Math.round(Number(r.packs) || 1)));
+    const variant = r.variantId ? prod.variants.find((v) => v.id === Number(r.variantId)) || null : null;
+    const bundle = r.bundleId ? prod.bundles.find((b) => b.id === Number(r.bundleId)) || null : null;
+
+    const unitRegular = variant ? variant.priceFils : prod.effectivePriceFils;
+    const qtyPerPack = bundle ? bundle.quantity : 1;
+    const packPrice = bundle ? bundle.totalPriceFils : unitRegular;
+    const lineTotal = packPrice * packs;
+    const regularTotal = unitRegular * qtyPerPack * packs;
+    const saved = Math.max(0, regularTotal - lineTotal);
+
+    subtotalFils += lineTotal;
+    bundleSavingsFils += saved;
+
+    items.push({
+      productId: prod.id,
+      productTitle: prod.title,
+      productImage: prod.images[0]?.url || '',
+      variantId: variant?.id ?? null,
+      variantName: variant?.name ?? null,
+      bundleId: bundle?.id ?? null,
+      bundleLabel: bundle?.label ?? null,
+      packs,
+      quantity: qtyPerPack * packs,
+      unitPriceFils: Math.round(packPrice / qtyPerPack),
+      lineTotalFils: lineTotal,
+      regularUnitPriceFils: unitRegular,
+      bundleSavingsFils: saved,
+    });
+  }
+
+  let discountFils = 0;
+  let appliedCode: string | null = null;
+  let couponMessage: string | null = null;
+  let couponValid = false;
+
+  const cleanCode = (couponCode || '').trim().toUpperCase();
+  if (cleanCode && /^[A-Z0-9_-]{1,40}$/.test(cleanCode)) {
+    try {
+      const discSnap = await getDoc(doc(db, 'discounts', cleanCode));
+      if (!discSnap.exists()) {
+        couponMessage = 'Coupon code not found.';
+      } else {
+        const disc = discSnap.data() as DiscountCode;
+        const expired = disc.expiresAt && new Date(disc.expiresAt).getTime() < Date.now();
+        const overLimit = disc.usageLimit !== null && disc.usageLimit > 0 && disc.usedCount >= disc.usageLimit;
+        if (!disc.isActive) {
+          couponMessage = 'This coupon is inactive.';
+        } else if (expired) {
+          couponMessage = 'This coupon has expired.';
+        } else if (overLimit) {
+          couponMessage = 'Coupon usage limit reached.';
+        } else if (subtotalFils < (disc.minOrderFils || 0)) {
+          couponMessage = `Minimum order of AED ${((disc.minOrderFils || 0) / 100).toFixed(2)} required.`;
+        } else {
+          if (disc.type === 'percent') {
+            discountFils = Math.round((subtotalFils * Math.min(100, disc.value)) / 100);
+          } else {
+            discountFils = Math.min(subtotalFils, Math.round(disc.value));
+          }
+          if (disc.maxDiscountFils && disc.maxDiscountFils > 0) {
+            discountFils = Math.min(discountFils, disc.maxDiscountFils);
+          }
+          appliedCode = disc.code;
+          couponValid = true;
+          couponMessage = `Coupon ${disc.code} applied!`;
+        }
+      }
+    } catch {
+      couponMessage = 'Could not verify coupon.';
+    }
+  }
+
+  const shippingFils = Math.max(0, Math.round(settings.shippingFeeFils || 0));
+  const totalFils = Math.max(0, subtotalFils - discountFils + shippingFils);
+
+  return {
+    items,
+    subtotalFils,
+    bundleSavingsFils,
+    discountFils,
+    shippingFils,
+    totalFils,
+    couponCode: appliedCode,
+    couponMessage,
+    couponValid,
+  };
+}
+
+export async function placeOrderInFirebase(payload: {
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  couponCode?: string | null;
+  items: Array<{ productId: number; variantId: number | null; bundleId: number | null; packs: number }>;
+}): Promise<Order> {
+  const quote = await computeQuoteFromFirebase(payload.items, payload.couponCode);
+  if (quote.items.length === 0) {
+    throw new Error('Your cart is empty.');
+  }
+
+  const orderIdNum = nextNumericId();
+  const orderDocId = String(orderIdNum);
+  const now = new Date();
+  const yy = String(now.getFullYear()).slice(2);
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const dd = String(now.getDate()).padStart(2, '0');
+  const rand = String(Math.floor(1000 + Math.random() * 9000));
+  const orderNumber = `MDS-${yy}${mm}${dd}-${rand}`;
+  const cleanName = payload.customerName.trim().slice(0, 120);
+  const cleanPhone = payload.customerPhone.trim().slice(0, 40);
+  const cleanAddr = payload.deliveryAddress.trim().slice(0, 500);
+  const trackKey = await computeTrackKey(orderNumber, cleanPhone);
+  const nowIso = now.toISOString();
+
+  const orderItems: OrderItem[] = quote.items.map((it, idx) => ({
+    id: idx + 1,
+    orderId: orderIdNum,
+    productId: it.productId,
+    productTitle: it.productTitle,
+    productImage: it.productImage,
+    variantId: it.variantId,
+    variantName: it.variantName,
+    bundleId: it.bundleId,
+    bundleLabel: it.bundleLabel,
+    quantity: it.quantity,
+    unitPriceFils: it.unitPriceFils,
+    lineTotalFils: it.lineTotalFils,
+    regularUnitPriceFils: it.regularUnitPriceFils,
+  }));
+
+  const history = [
+    {
+      id: 1,
+      orderId: orderIdNum,
+      fromStatus: null,
+      toStatus: 'Pending' as OrderStatus,
+      note: 'Cash on Delivery order placed.',
+      changedBy: 'Customer',
+      createdAt: nowIso,
+    },
+  ];
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'orders', orderDocId), {
+    id: orderIdNum,
+    orderNumber,
+    trackKey,
+    customerName: cleanName,
+    customerPhone: cleanPhone,
+    deliveryAddress: cleanAddr,
+    paymentMethod: 'Cash on Delivery',
+    status: 'Pending',
+    subtotalFils: quote.subtotalFils,
+    discountFils: quote.discountFils,
+    shippingFils: quote.shippingFils,
+    totalFils: quote.totalFils,
+    couponCode: quote.couponCode || null,
+    notes: '',
+    isArchived: false,
+    items: orderItems,
+    history,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'orderTrack', trackKey), {
+    orderId: orderDocId,
+    orderNumber,
+    status: 'Pending',
+    paymentMethod: 'Cash on Delivery',
+    subtotalFils: quote.subtotalFils,
+    discountFils: quote.discountFils,
+    shippingFils: quote.shippingFils,
+    totalFils: quote.totalFils,
+    couponCode: quote.couponCode || null,
+    items: orderItems,
+    history: [{ toStatus: 'Pending', createdAt: nowIso }],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `orders/${orderDocId}`);
+  }
+
+  return {
+    id: orderIdNum,
+    orderNumber,
+    customerId: null,
+    customerName: cleanName,
+    customerPhone: cleanPhone,
+    deliveryAddress: cleanAddr,
+    status: 'Pending',
+    subtotalFils: quote.subtotalFils,
+    discountFils: quote.discountFils,
+    shippingFils: quote.shippingFils,
+    totalFils: quote.totalFils,
+    couponCode: quote.couponCode || null,
+    paymentMethod: 'Cash on Delivery',
+    notes: '',
+    isArchived: false,
+    createdAt: nowIso,
+    updatedAt: nowIso,
+    items: orderItems,
+    history,
+  };
+}
+
+export async function trackOrderInFirebase(orderNumber: string, phone: string) {
+  const cleanNum = orderNumber.trim().toUpperCase();
+  const cleanPhone = phone.trim();
+  if (!cleanNum || !cleanPhone) {
+    throw new Error('Please enter both Order Number and Phone Number.');
+  }
+  const trackKey = await computeTrackKey(cleanNum, cleanPhone);
+  try {
+    const snap = await getDoc(doc(db, 'orderTrack', trackKey));
+    if (!snap.exists()) {
+      throw new Error('Order not found. Check your order number and phone number.');
+    }
+    const raw = snap.data();
+    return {
+      order: {
+        orderNumber: raw.orderNumber,
+        status: raw.status as OrderStatus,
+        createdAt: toIso(raw.createdAt),
+        totalFils: raw.totalFils,
+        subtotalFils: raw.subtotalFils,
+        discountFils: raw.discountFils,
+        shippingFils: raw.shippingFils,
+        paymentMethod: raw.paymentMethod,
+        couponCode: raw.couponCode || null,
+        items: Array.isArray(raw.items) ? raw.items : [],
+        history: Array.isArray(raw.history) ? raw.history : [],
+      },
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('Order not found')) throw err;
+    handleFirestoreError(err, OperationType.GET, `orderTrack/${trackKey}`);
+  }
+}
+
+export async function pingVisitorInFirebase(payload: {
+  sessionId: string;
+  page: string;
+  path: string;
+  productId?: number | null;
+}) {
+  const sid = (payload.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!sid) return;
+  try {
+    await setDoc(doc(db, 'visitors', sid), {
+      sessionId: sid,
+      page: String(payload.page || 'Home').slice(0, 140),
+      path: String(payload.path || '/').slice(0, 240),
+      productId: payload.productId ? Math.max(1, Math.round(payload.productId)) : null,
+      isActive: true,
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-blocking heartbeat
+  }
+}
+
+function buildCustomersFromOrders(orders: Order[], q = ''): Customer[] {
+  const map = new Map<string, Customer>();
+  let nextId = 1;
+  for (const o of orders) {
+    const key = normalizePhoneForTrack(o.customerPhone) || o.customerPhone;
+    let c = map.get(key);
+    if (!c) {
+      c = {
+        id: nextId++,
+        fullName: o.customerName,
+        phone: o.customerPhone,
+        address: o.deliveryAddress,
+        totalOrders: 0,
+        totalSpentFils: 0,
+        firstOrderAt: o.createdAt,
+        lastOrderAt: o.createdAt,
+        isReturning: false,
+        orders: [],
+      };
+      map.set(key, c);
+    }
+    c.totalOrders += 1;
+    if (o.status !== 'Cancelled' && o.status !== 'Failed') {
+      c.totalSpentFils += o.totalFils;
+    }
+    if (!c.firstOrderAt || o.createdAt < c.firstOrderAt) c.firstOrderAt = o.createdAt;
+    if (!c.lastOrderAt || o.createdAt > c.lastOrderAt) c.lastOrderAt = o.createdAt;
+    c.orders?.push(o);
+  }
+  let list = Array.from(map.values()).map((c) => ({ ...c, isReturning: c.totalOrders > 1 }));
+  const clean = q.trim().toLowerCase();
+  if (clean) {
+    list = list.filter(
+      (c) =>
+        c.fullName.toLowerCase().includes(clean) ||
+        c.phone.toLowerCase().includes(clean) ||
+        c.address.toLowerCase().includes(clean),
+    );
+  }
+  return list.sort((a, b) => b.totalSpentFils - a.totalSpentFils);
+}
+
+function buildAnalyticsFromOrders(
+  orders: Order[],
+  products: Product[],
+  categories: Category[],
+  range: string,
+  customFrom?: string,
+  customTo?: string,
+): AnalyticsSummary {
+  const now = new Date();
+  let start = new Date(now);
+  let end = new Date(now);
+
+  if (range === 'today') {
+    start.setHours(0, 0, 0, 0);
+  } else if (range === 'yesterday') {
+    start.setDate(now.getDate() - 1);
+    start.setHours(0, 0, 0, 0);
+    end = new Date(start);
+    end.setHours(23, 59, 59, 999);
+  } else if (range === '7d') {
+    start.setDate(now.getDate() - 6);
+    start.setHours(0, 0, 0, 0);
+  } else if (range === '90d') {
+    start.setDate(now.getDate() - 89);
+    start.setHours(0, 0, 0, 0);
+  } else if (range === 'custom' && customFrom && customTo) {
+    start = new Date(customFrom);
+    end = new Date(customTo);
+    end.setHours(23, 59, 59, 999);
+  } else {
+    start.setDate(now.getDate() - 29);
+    start.setHours(0, 0, 0, 0);
+  }
+
+  const inRange = orders.filter((o) => {
+    const t = new Date(o.createdAt).getTime();
+    return t >= start.getTime() && t <= end.getTime();
+  });
+
+  const validOrders = inRange.filter((o) => o.status !== 'Cancelled' && o.status !== 'Failed');
+  const totalSalesFils = validOrders.reduce((s, o) => s + o.totalFils, 0);
+  const totalOrders = inRange.length;
+  const uniquePhones = new Set(inRange.map((o) => normalizePhoneForTrack(o.customerPhone)));
+  const totalProductsSold = validOrders.reduce(
+    (s, o) => s + o.items.reduce((is, it) => is + (it.quantity || 0), 0),
+    0,
+  );
+
+  const seriesMap = new Map<string, { salesFils: number; orders: number }>();
+  for (const o of inRange) {
+    const day = o.createdAt.slice(0, 10);
+    const cur = seriesMap.get(day) || { salesFils: 0, orders: 0 };
+    cur.orders += 1;
+    if (o.status !== 'Cancelled' && o.status !== 'Failed') cur.salesFils += o.totalFils;
+    seriesMap.set(day, cur);
+  }
+
+  const prodMap = new Map<string, { productId: number | null; title: string; units: number; revenueFils: number }>();
+  const prodById = new Map(products.map((p) => [p.id, p]));
+  const catById = new Map(categories.map((c) => [c.id, c.name]));
+  const catMap = new Map<string, { units: number; revenueFils: number }>();
+
+  for (const o of validOrders) {
+    for (const it of o.items) {
+      const pk = String(it.productId ?? it.productTitle);
+      const pv = prodMap.get(pk) || {
+        productId: it.productId,
+        title: it.productTitle,
+        units: 0,
+        revenueFils: 0,
+      };
+      pv.units += it.quantity || 0;
+      pv.revenueFils += it.lineTotalFils || 0;
+      prodMap.set(pk, pv);
+
+      const prod = it.productId ? prodById.get(it.productId) : null;
+      const catName = (prod?.categoryId && catById.get(prod.categoryId)) || 'General';
+      const cv = catMap.get(catName) || { units: 0, revenueFils: 0 };
+      cv.units += it.quantity || 0;
+      cv.revenueFils += it.lineTotalFils || 0;
+      catMap.set(catName, cv);
+    }
+  }
+
+  return {
+    range,
+    from: start.toISOString(),
+    to: end.toISOString(),
+    totalSalesFils,
+    totalOrders,
+    totalCustomers: uniquePhones.size,
+    averageOrderValueFils: validOrders.length ? Math.round(totalSalesFils / validOrders.length) : 0,
+    conversionRate: 0,
+    totalProductsSold,
+    pendingOrders: inRange.filter((o) => o.status === 'Pending').length,
+    deliveredOrders: inRange.filter((o) => o.status === 'Delivered').length,
+    cancelledOrders: inRange.filter((o) => o.status === 'Cancelled').length,
+    revenueSeries: Array.from(seriesMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, v]) => ({ date, salesFils: v.salesFils, orders: v.orders })),
+    bestSellingProducts: Array.from(prodMap.values()).sort((a, b) => b.revenueFils - a.revenueFils).slice(0, 8),
+    topCategories: Array.from(catMap.entries())
+      .map(([category, v]) => ({ category, ...v }))
+      .sort((a, b) => b.revenueFils - a.revenueFils)
+      .slice(0, 6),
+    sessionsCount: uniquePhones.size,
+  };
+}
+
+export async function handleFirebaseApiRequest<T = any>(
+  rawUrl: string,
+  options: RequestInit = {},
+): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const parsedUrl = new URL(rawUrl, 'https://local.invalid');
+  const pathname = parsedUrl.pathname;
+  const search = parsedUrl.searchParams;
+  const body = options.body && typeof options.body === 'string' ? JSON.parse(options.body) : {};
+
+  // ---- PUBLIC ENDPOINTS ----
+  if (pathname === '/api/storefront' && method === 'GET') {
+    return (await fetchStorefrontFromFirebase()) as T;
+  }
+
+  if (pathname === '/api/checkout/quote' && method === 'POST') {
+    const quote = await computeQuoteFromFirebase(body.items || [], body.couponCode || null);
+    return { quote } as T;
+  }
+
+  if (pathname === '/api/orders' && method === 'POST') {
+    const order = await placeOrderInFirebase({
+      customerName: body.customerName || '',
+      customerPhone: body.customerPhone || '',
+      deliveryAddress: body.deliveryAddress || '',
+      couponCode: body.couponCode || null,
+      items: body.items || [],
+    });
+    return { order } as T;
+  }
+
+  if (pathname === '/api/orders/track' && method === 'GET') {
+    return (await trackOrderInFirebase(search.get('orderNumber') || '', search.get('phone') || '')) as T;
+  }
+
+  // ---- ADMIN UPLOAD (compressed data URL <= 190KB or HTTPS URL hint) ----
+  if (pathname === '/api/admin/upload' && method === 'POST') {
+    const dataUrl = String(body.dataUrl || '');
+    if (dataUrl.length > 190000) {
+      throw new Error('Image is too large for Firestore (max ~140 KB). Please paste an HTTPS image URL instead.');
+    }
+    return { url: dataUrl } as T;
+  }
+
+  // ---- ADMIN ORDERS ----
+  if (pathname === '/api/admin/orders' && method === 'GET') {
+    try {
+      const snap = await getDocs(query(collection(db, 'orders'), limit(200)));
+      let orders = snap.docs
+        .map((d) => docToOrder(d.data()))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+
+      const showArchived = search.get('archived') === '1';
+      orders = orders.filter((o) => (showArchived ? o.isArchived : !o.isArchived));
+      const status = search.get('status');
+      if (status && status !== 'all') orders = orders.filter((o) => o.status === status);
+      const q = (search.get('q') || '').trim().toLowerCase();
+      if (q) {
+        orders = orders.filter(
+          (o) =>
+            o.orderNumber.toLowerCase().includes(q) ||
+            o.customerName.toLowerCase().includes(q) ||
+            o.customerPhone.toLowerCase().includes(q) ||
+            o.deliveryAddress.toLowerCase().includes(q),
+        );
+      }
+      const from = search.get('from');
+      const to = search.get('to');
+      if (from) orders = orders.filter((o) => o.createdAt.slice(0, 10) >= from);
+      if (to) orders = orders.filter((o) => o.createdAt.slice(0, 10) <= to);
+      return { orders } as T;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'orders');
+    }
+  }
+
+  const orderStatusMatch = pathname.match(/^\/api\/admin\/orders\/(\d+)\/status$/);
+  if (orderStatusMatch && method === 'PATCH') {
+    const id = orderStatusMatch[1];
+    const ref = doc(db, 'orders', id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    const raw = snap.data();
+    const cur = docToOrder(raw);
+    const nextStatus = body.status as OrderStatus;
+    const nowIso = new Date().toISOString();
+    const nextHistory = [
+      ...(cur.history || []),
+      {
+        id: (cur.history?.length || 0) + 1,
+        orderId: cur.id,
+        fromStatus: cur.status,
+        toStatus: nextStatus,
+        note: String(body.note || `Updated to ${nextStatus}`).slice(0, 200),
+        changedBy: auth.currentUser?.email || 'Admin',
+        createdAt: nowIso,
+      },
+    ].slice(-80);
+    const batch = writeBatch(db);
+    batch.update(ref, { status: nextStatus, history: nextHistory, updatedAt: serverTimestamp() });
+    if (raw.trackKey) {
+      batch.update(doc(db, 'orderTrack', raw.trackKey), {
+        status: nextStatus,
+        history: nextHistory.map((h) => ({ toStatus: h.toStatus, createdAt: h.createdAt })),
+        updatedAt: serverTimestamp(),
+      });
+    }
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `orders/${id}`);
+    }
+    return { order: { ...cur, status: nextStatus, history: nextHistory, updatedAt: nowIso } } as T;
+  }
+
+  const orderNotesMatch = pathname.match(/^\/api\/admin\/orders\/(\d+)\/notes$/);
+  if (orderNotesMatch && method === 'PATCH') {
+    const id = orderNotesMatch[1];
+    const ref = doc(db, 'orders', id);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Order not found.');
+    const cur = docToOrder(snap.data());
+    const notes = String(body.notes || '').slice(0, 1000);
+    await updateDoc(ref, { notes, updatedAt: serverTimestamp() });
+    return { order: { ...cur, notes, updatedAt: new Date().toISOString() } } as T;
+  }
+
+  const orderArchiveMatch = pathname.match(/^\/api\/admin\/orders\/(\d+)\/archive$/);
+  if (orderArchiveMatch && method === 'PATCH') {
+    const id = orderArchiveMatch[1];
+    await updateDoc(doc(db, 'orders', id), { isArchived: Boolean(body.archived), updatedAt: serverTimestamp() });
+    return { ok: true } as T;
+  }
+
+  const orderDelMatch = pathname.match(/^\/api\/admin\/orders\/(\d+)$/);
+  if (orderDelMatch && method === 'DELETE') {
+    const id = orderDelMatch[1];
+    const ref = doc(db, 'orders', id);
+    const snap = await getDoc(ref);
+    const batch = writeBatch(db);
+    batch.delete(ref);
+    if (snap.exists() && snap.data().trackKey) {
+      batch.delete(doc(db, 'orderTrack', snap.data().trackKey));
+    }
+    await batch.commit();
+    return { ok: true } as T;
+  }
+
+  // ---- ADMIN PRODUCTS ----
+  if (pathname === '/api/admin/products' && method === 'GET') {
+    const snap = await getDocs(query(collection(db, 'products'), limit(200)));
+    const products = snap.docs
+      .map((d) => docToProduct(d.data()))
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+    return { products } as T;
+  }
+
+  if (pathname === '/api/admin/products' && method === 'POST') {
+    const id = nextNumericId();
+    const images: ProductImage[] = Array.isArray(body.images)
+      ? body.images.slice(0, 10).map((img: any, i: number) => ({
+          id: i + 1,
+          productId: id,
+          url: String(img.url || img).trim(),
+          altText: String(img.altText || body.title || ''),
+          isPrimary: i === 0,
+          sortOrder: i,
+        }))
+      : [];
+    const prodData = sanitizeProductForDoc({
+      ...body,
+      id,
+      slug: body.slug || slugify(body.title),
+      images,
+      variants: Array.isArray(body.variants) ? body.variants : [],
+      bundles: Array.isArray(body.bundles) ? body.bundles : [],
+      createdAt: new Date().toISOString(),
+    } as Product);
+    await setDoc(doc(db, 'products', String(id)), prodData);
+    return { product: docToProduct(prodData) } as T;
+  }
+
+  const prodMatch = pathname.match(/^\/api\/admin\/products\/(\d+)$/);
+  if (prodMatch && method === 'PUT') {
+    const id = Number(prodMatch[1]);
+    const ref = doc(db, 'products', String(id));
+    const existing = await getDoc(ref);
+    const prev = existing.exists() ? docToProduct(existing.data()) : ({} as Product);
+    const prodData = sanitizeProductForDoc({
+      ...prev,
+      ...body,
+      id,
+      slug: body.slug || prev.slug || slugify(body.title || prev.title),
+      variants: Array.isArray(body.variants) ? body.variants : prev.variants || [],
+      bundles: Array.isArray(body.bundles) ? body.bundles : prev.bundles || [],
+    } as Product);
+    await setDoc(ref, prodData);
+    return { product: docToProduct(prodData) } as T;
+  }
+  if (prodMatch && method === 'DELETE') {
+    await deleteDoc(doc(db, 'products', prodMatch[1]));
+    return { ok: true } as T;
+  }
+
+  // ---- ADMIN CATEGORIES ----
+  if (pathname === '/api/admin/categories' && method === 'GET') {
+    const [catSnap, prodSnap] = await Promise.all([
+      getDocs(query(collection(db, 'categories'), limit(100))),
+      getDocs(query(collection(db, 'products'), limit(200))),
+    ]);
+    const prods = prodSnap.docs.map((d) => docToProduct(d.data()));
+    const categories: Category[] = catSnap.docs
+      .map((d) => {
+        const c = d.data() as Category;
+        return { ...c, productCount: prods.filter((p) => p.categoryId === c.id).length };
+      })
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+    return { categories } as T;
+  }
+
+  if (pathname === '/api/admin/categories' && method === 'POST') {
+    const id = nextNumericId();
+    const payload = {
+      id,
+      name: String(body.name || '').trim().slice(0, 120),
+      slug: slugify(body.slug || body.name),
+      description: String(body.description || '').slice(0, 500),
+      imageUrl: String(body.imageUrl || '').slice(0, 200000),
+      sortOrder: Math.max(0, Math.round(Number(body.sortOrder) || 0)),
+      isActive: body.isActive !== false,
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'categories', String(id)), payload);
+    return { category: payload } as T;
+  }
+
+  const catMatch = pathname.match(/^\/api\/admin\/categories\/(\d+)$/);
+  if (catMatch && method === 'PUT') {
+    const id = Number(catMatch[1]);
+    const payload = {
+      id,
+      name: String(body.name || '').trim().slice(0, 120),
+      slug: slugify(body.slug || body.name),
+      description: String(body.description || '').slice(0, 500),
+      imageUrl: String(body.imageUrl || '').slice(0, 200000),
+      sortOrder: Math.max(0, Math.round(Number(body.sortOrder) || 0)),
+      isActive: body.isActive !== false,
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'categories', String(id)), payload);
+    return { category: payload } as T;
+  }
+  if (catMatch && method === 'DELETE') {
+    await deleteDoc(doc(db, 'categories', catMatch[1]));
+    return { ok: true } as T;
+  }
+
+  // ---- ADMIN DISCOUNTS ----
+  if (pathname === '/api/admin/discounts' && method === 'GET') {
+    const snap = await getDocs(query(collection(db, 'discounts'), limit(100)));
+    const discounts = snap.docs.map((d) => ({
+      ...(d.data() as DiscountCode),
+      createdAt: toIso(d.data().createdAt),
+    }));
+    return { discounts } as T;
+  }
+
+  if (pathname === '/api/admin/discounts' && method === 'POST') {
+    const id = nextNumericId();
+    const code = String(body.code || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
+    if (!code) throw new Error('Valid coupon code is required.');
+    const payload = {
+      id,
+      code,
+      type: body.type === 'fixed' ? 'fixed' : 'percent',
+      value: Math.max(1, Math.round(Number(body.value) || 10)),
+      minOrderFils: Math.max(0, Math.round(Number(body.minOrderFils) || 0)),
+      maxDiscountFils: body.maxDiscountFils ? Math.max(0, Math.round(Number(body.maxDiscountFils))) : null,
+      expiresAt: body.expiresAt || null,
+      usageLimit: body.usageLimit ? Math.max(0, Math.round(Number(body.usageLimit))) : null,
+      usedCount: 0,
+      scope: ['all', 'products', 'categories'].includes(body.scope) ? body.scope : 'all',
+      scopeIds: Array.isArray(body.scopeIds) ? body.scopeIds.map(Number) : [],
+      isActive: body.isActive !== false,
+      createdAt: new Date().toISOString(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'discounts', code), payload);
+    return { discount: payload } as T;
+  }
+
+  const discMatch = pathname.match(/^\/api\/admin\/discounts\/(\d+)$/);
+  if (discMatch && (method === 'PUT' || method === 'DELETE')) {
+    const id = Number(discMatch[1]);
+    const snap = await getDocs(query(collection(db, 'discounts'), limit(100)));
+    const found = snap.docs.find((d) => d.data().id === id);
+    if (!found) throw new Error('Discount not found.');
+    if (method === 'DELETE') {
+      await deleteDoc(found.ref);
+      return { ok: true } as T;
+    }
+    const newCode = String(body.code || found.id).trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40);
+    const prev = found.data();
+    const payload = {
+      id,
+      code: newCode,
+      type: body.type === 'fixed' ? 'fixed' : 'percent',
+      value: Math.max(1, Math.round(Number(body.value) || prev.value || 10)),
+      minOrderFils: Math.max(0, Math.round(Number(body.minOrderFils) || 0)),
+      maxDiscountFils: body.maxDiscountFils ? Math.max(0, Math.round(Number(body.maxDiscountFils))) : null,
+      expiresAt: body.expiresAt || null,
+      usageLimit: body.usageLimit ? Math.max(0, Math.round(Number(body.usageLimit))) : null,
+      usedCount: Number(prev.usedCount) || 0,
+      scope: ['all', 'products', 'categories'].includes(body.scope) ? body.scope : 'all',
+      scopeIds: Array.isArray(body.scopeIds) ? body.scopeIds.map(Number) : [],
+      isActive: body.isActive !== false,
+      createdAt: toIso(prev.createdAt),
+      updatedAt: serverTimestamp(),
+    };
+    if (newCode !== found.id) await deleteDoc(found.ref);
+    await setDoc(doc(db, 'discounts', newCode), payload);
+    return { discount: payload } as T;
+  }
+
+  // ---- ADMIN BUNDLES (stored inside parent product docs) ----
+  if (pathname === '/api/admin/bundles' && method === 'GET') {
+    const snap = await getDocs(query(collection(db, 'products'), limit(200)));
+    const bundles: BundleOffer[] = [];
+    for (const d of snap.docs) {
+      const p = docToProduct(d.data());
+      for (const b of p.bundles) {
+        bundles.push({ ...b, productTitle: p.title, productId: p.id });
+      }
+    }
+    return { bundles } as T;
+  }
+
+  if (pathname === '/api/admin/bundles' && method === 'POST') {
+    const productId = Number(body.productId);
+    const ref = doc(db, 'products', String(productId));
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Product not found.');
+    const p = docToProduct(snap.data());
+    const qty = Math.max(1, Math.round(Number(body.quantity) || 1));
+    const total = Math.max(0, Math.round(Number(body.totalPriceFils) || 0));
+    const nextBundle: BundleOffer = {
+      id: nextNumericId(),
+      productId,
+      label: String(body.label || `${qty} Pack`).slice(0, 120),
+      quantity: qty,
+      totalPriceFils: total,
+      unitPriceFils: Math.round(total / qty),
+      savingsFils: Math.max(0, p.effectivePriceFils * qty - total),
+      badgeText: String(body.badgeText || '').slice(0, 60),
+      isPopular: Boolean(body.isPopular),
+      isActive: body.isActive !== false,
+      sortOrder: p.bundles.length,
+    };
+    await setDoc(ref, sanitizeProductForDoc({ ...p, bundles: [...p.bundles, nextBundle] }));
+    return { bundle: nextBundle } as T;
+  }
+
+  const bundleMatch = pathname.match(/^\/api\/admin\/bundles\/(\d+)$/);
+  if (bundleMatch && (method === 'PUT' || method === 'DELETE')) {
+    const bid = Number(bundleMatch[1]);
+    const snap = await getDocs(query(collection(db, 'products'), limit(200)));
+    const foundDoc = snap.docs.find((d) => (d.data().bundles || []).some((b: any) => b.id === bid));
+    if (!foundDoc) throw new Error('Bundle not found.');
+    const p = docToProduct(foundDoc.data());
+    const nextBundles =
+      method === 'DELETE'
+        ? p.bundles.filter((b) => b.id !== bid)
+        : p.bundles.map((b) => {
+            if (b.id !== bid) return b;
+            const qty = Math.max(1, Math.round(Number(body.quantity) || b.quantity));
+            const total = Math.max(0, Math.round(Number(body.totalPriceFils) ?? b.totalPriceFils));
+            return {
+              ...b,
+              ...body,
+              id: bid,
+              productId: p.id,
+              quantity: qty,
+              totalPriceFils: total,
+              unitPriceFils: Math.round(total / qty),
+              savingsFils: Math.max(0, p.effectivePriceFils * qty - total),
+            };
+          });
+    await setDoc(foundDoc.ref, sanitizeProductForDoc({ ...p, bundles: nextBundles }));
+    return { ok: true } as T;
+  }
+
+  // ---- ADMIN DEALS ----
+  if (pathname === '/api/admin/deals' && method === 'GET') {
+    const [dSnap, pSnap] = await Promise.all([
+      getDocs(query(collection(db, 'dealSections'), limit(50))),
+      getDocs(query(collection(db, 'products'), limit(200))),
+    ]);
+    const products = pSnap.docs.map((d) => docToProduct(d.data()));
+    const rawDeals = dSnap.docs.map((d) => ({
+      ...(d.data() as DealSection),
+      createdAt: toIso(d.data().createdAt),
+      updatedAt: toIso(d.data().updatedAt),
+    }));
+    return { dealSections: hydrateDealSections(rawDeals, products) } as T;
+  }
+
+  if (pathname === '/api/admin/deals' && method === 'POST') {
+    const id = nextNumericId();
+    const payload = {
+      id,
+      title: String(body.title || 'New Deal').slice(0, 140),
+      subtitle: String(body.subtitle || '').slice(0, 300),
+      slotLimit: Math.max(1, Math.min(100, Math.round(Number(body.slotLimit) || 10))),
+      sortOrder: Math.max(0, Math.round(Number(body.sortOrder) || 0)),
+      isActive: body.isActive !== false,
+      items: [],
+      createdAt: new Date().toISOString(),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'dealSections', String(id)), payload);
+    return { dealSection: payload } as T;
+  }
+
+  const dealMatch = pathname.match(/^\/api\/admin\/deals\/(\d+)$/);
+  if (dealMatch && method === 'PUT') {
+    const id = Number(dealMatch[1]);
+    const ref = doc(db, 'dealSections', String(id));
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Deal section not found.');
+    const prev = snap.data();
+    await setDoc(ref, {
+      id,
+      title: String(body.title ?? prev.title).slice(0, 140),
+      subtitle: String(body.subtitle ?? prev.subtitle ?? '').slice(0, 300),
+      slotLimit: Math.max(1, Math.min(100, Math.round(Number(body.slotLimit ?? prev.slotLimit) || 10))),
+      sortOrder: Math.max(0, Math.round(Number(body.sortOrder ?? prev.sortOrder) || 0)),
+      isActive: body.isActive !== undefined ? Boolean(body.isActive) : Boolean(prev.isActive),
+      items: Array.isArray(prev.items) ? prev.items : [],
+      createdAt: toIso(prev.createdAt),
+      updatedAt: serverTimestamp(),
+    });
+    return { ok: true } as T;
+  }
+  if (dealMatch && method === 'DELETE') {
+    await deleteDoc(doc(db, 'dealSections', dealMatch[1]));
+    return { ok: true } as T;
+  }
+
+  const dealAddItemMatch = pathname.match(/^\/api\/admin\/deals\/(\d+)\/items$/);
+  if (dealAddItemMatch && method === 'POST') {
+    const secId = Number(dealAddItemMatch[1]);
+    const ref = doc(db, 'dealSections', String(secId));
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Deal section not found.');
+    const prev = snap.data();
+    const curItems = Array.isArray(prev.items) ? prev.items : [];
+    const nextItem = {
+      id: nextNumericId(),
+      sectionId: secId,
+      productId: Number(body.productId),
+      slotIndex: Math.max(1, Math.round(Number(body.slotIndex) || curItems.length + 1)),
+      dealPriceFils: body.dealPriceFils !== null && body.dealPriceFils !== undefined ? Math.max(0, Math.round(Number(body.dealPriceFils))) : null,
+      badgeText: String(body.badgeText || '').slice(0, 40),
+    };
+    await setDoc(ref, { ...prev, items: [...curItems, nextItem], updatedAt: serverTimestamp() });
+    return { item: nextItem } as T;
+  }
+
+  const dealItemMatch = pathname.match(/^\/api\/admin\/deals\/(\d+)\/items\/(\d+)$/);
+  if (dealItemMatch && (method === 'PUT' || method === 'DELETE')) {
+    const secId = Number(dealItemMatch[1]);
+    const itemId = Number(dealItemMatch[2]);
+    const ref = doc(db, 'dealSections', String(secId));
+    const snap = await getDoc(ref);
+    if (!snap.exists()) throw new Error('Deal section not found.');
+    const prev = snap.data();
+    const curItems = Array.isArray(prev.items) ? prev.items : [];
+    const nextItems =
+      method === 'DELETE'
+        ? curItems.filter((it: any) => it.id !== itemId)
+        : curItems.map((it: any) =>
+            it.id === itemId
+              ? {
+                  ...it,
+                  slotIndex: Math.max(1, Math.round(Number(body.slotIndex ?? it.slotIndex) || 1)),
+                  dealPriceFils:
+                    body.dealPriceFils !== undefined
+                      ? body.dealPriceFils === null
+                        ? null
+                        : Math.max(0, Math.round(Number(body.dealPriceFils)))
+                      : it.dealPriceFils,
+                  badgeText: String(body.badgeText ?? it.badgeText ?? '').slice(0, 40),
+                }
+              : it,
+          );
+    await setDoc(ref, { ...prev, items: nextItems, updatedAt: serverTimestamp() });
+    return { ok: true } as T;
+  }
+
+  // ---- ADMIN SETTINGS, BANNERS, HERO PRODUCTS, PIXELS ----
+  if (pathname === '/api/admin/settings' && method === 'GET') {
+    const [sSnap, bSnap] = await Promise.all([
+      getDoc(doc(db, 'store', 'settings')),
+      getDocs(query(collection(db, 'banners'), limit(50))),
+    ]);
+    const settings = sSnap.exists()
+      ? docToSettings(sSnap.data()).settings
+      : STOREFRONT_FALLBACK.settings;
+    const banners = bSnap.docs
+      .map((d) => d.data() as Banner)
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0));
+    return { settings, banners } as T;
+  }
+
+  const pickSettings = (s: StoreSettings, heroIds: number[]) => ({
+    storeName: String(s.storeName || 'MART DUBAI.SHOP').slice(0, 100),
+    websiteTitle: String(s.websiteTitle || s.storeName || '').slice(0, 160),
+    logoUrl: String(s.logoUrl || '').slice(0, 2048),
+    announcementEnabled: Boolean(s.announcementEnabled),
+    announcementText: String(s.announcementText || '').slice(0, 300),
+    contactEmail: String(s.contactEmail || '').slice(0, 160),
+    contactPhone: String(s.contactPhone || '').slice(0, 40),
+    contactAddress: String(s.contactAddress || '').slice(0, 300),
+    footerAbout: String(s.footerAbout || '').slice(0, 600),
+    footerCopyright: String(s.footerCopyright || '').slice(0, 200),
+    currency: String(s.currency || 'AED').slice(0, 10),
+    currencyLabel: String(s.currencyLabel || 'AED').slice(0, 16),
+    shippingFeeFils: Math.max(0, Math.round(Number(s.shippingFeeFils) || 0)),
+    freeDeliveryLabel: String(s.freeDeliveryLabel || '').slice(0, 120),
+    codBadgeText: String(s.codBadgeText || '').slice(0, 120),
+    sections: Array.isArray(s.sections) ? s.sections.slice(0, 20) : [],
+    whatsapp: s.whatsapp || { enabled: false, phone: '', defaultMessage: '', position: 'bottom-right' },
+    pixels: s.pixels || STOREFRONT_FALLBACK.settings.pixels,
+    heroProductIds: heroIds.slice(0, 40),
+    updatedAt: serverTimestamp(),
+  });
+
+  if (pathname === '/api/admin/settings' && method === 'PUT') {
+    const ref = doc(db, 'store', 'settings');
+    const snap = await getDoc(ref);
+    const prev = snap.exists() ? docToSettings(snap.data()) : { settings: STOREFRONT_FALLBACK.settings, heroProductIds: [] };
+    const nextSettings = { ...prev.settings, ...body };
+    await setDoc(ref, pickSettings(nextSettings, prev.heroProductIds));
+    return { settings: nextSettings } as T;
+  }
+
+  if (pathname === '/api/admin/hero-products' && method === 'PUT') {
+    const ref = doc(db, 'store', 'settings');
+    const snap = await getDoc(ref);
+    const prev = snap.exists() ? docToSettings(snap.data()) : { settings: STOREFRONT_FALLBACK.settings, heroProductIds: [] };
+    const ids: number[] = Array.isArray(body.productIds)
+      ? body.productIds.map((id: any) => Math.round(Number(id))).filter((n: number) => Number.isFinite(n) && n > 0).slice(0, 40)
+      : [];
+    await setDoc(ref, pickSettings(prev.settings, ids));
+    return { ok: true, productIds: ids } as T;
+  }
+
+  if (pathname === '/api/admin/pixels' && method === 'PUT') {
+    const ref = doc(db, 'store', 'settings');
+    const snap = await getDoc(ref);
+    const prev = snap.exists() ? docToSettings(snap.data()) : { settings: STOREFRONT_FALLBACK.settings, heroProductIds: [] };
+    const nextPixels = structuredClone(prev.settings.pixels);
+    const platforms: PixelPlatform[] = ['meta', 'tiktok', 'google', 'gtm', 'snapchat', 'pinterest'];
+    for (const p of platforms) {
+      const cfg = body[p];
+      if (!cfg) continue;
+      if (typeof cfg.rawCode === 'string' && cfg.rawCode.trim()) {
+        const res = extractPixelId(p, cfg.rawCode);
+        if (!res.valid || !res.id) throw new Error(`${p.toUpperCase()}: ${res.error || 'Invalid pixel code or ID.'}`);
+        nextPixels[p] = { enabled: Boolean(cfg.enabled), pixelId: res.id };
+      } else {
+        nextPixels[p] = { enabled: Boolean(cfg.enabled), pixelId: nextPixels[p].pixelId };
+      }
+    }
+    if (Array.isArray(body.custom)) {
+      nextPixels.custom = body.custom.map((item: any) => {
+        const res = extractPixelId(item.platform, item.rawCode || item.pixelId || '');
+        if (!res.valid || !res.id) throw new Error(`${item.name}: ${res.error || 'Invalid pixel code.'}`);
+        return {
+          id: item.id || crypto.randomUUID(),
+          name: String(item.name || item.platform).slice(0, 80),
+          platform: item.platform,
+          pixelId: res.id,
+          enabled: Boolean(item.enabled),
+        };
+      });
+    }
+    const nextSettings = { ...prev.settings, pixels: nextPixels };
+    await setDoc(ref, pickSettings(nextSettings, prev.heroProductIds));
+    return { settings: nextSettings, pixels: nextPixels } as T;
+  }
+
+  if (pathname === '/api/admin/banners' && method === 'POST') {
+    const id = nextNumericId();
+    const payload = {
+      id,
+      title: String(body.title || '').slice(0, 160),
+      subtitle: String(body.subtitle || '').slice(0, 320),
+      imageUrl: String(body.imageUrl || '').slice(0, 200000),
+      ctaLabel: String(body.ctaLabel || 'Shop Now').slice(0, 80),
+      ctaLink: String(body.ctaLink || '/products').slice(0, 400),
+      badgeText: String(body.badgeText || '').slice(0, 60),
+      bgColor: String(body.bgColor || '#0B132B').slice(0, 40),
+      isActive: body.isActive !== false,
+      sortOrder: Math.max(0, Math.round(Number(body.sortOrder) || 0)),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'banners', String(id)), payload);
+    return { banner: payload } as T;
+  }
+
+  const banMatch = pathname.match(/^\/api\/admin\/banners\/(\d+)$/);
+  if (banMatch && method === 'PUT') {
+    const id = Number(banMatch[1]);
+    const payload = {
+      id,
+      title: String(body.title || '').slice(0, 160),
+      subtitle: String(body.subtitle || '').slice(0, 320),
+      imageUrl: String(body.imageUrl || '').slice(0, 200000),
+      ctaLabel: String(body.ctaLabel || 'Shop Now').slice(0, 80),
+      ctaLink: String(body.ctaLink || '/products').slice(0, 400),
+      badgeText: String(body.badgeText || '').slice(0, 60),
+      bgColor: String(body.bgColor || '#0B132B').slice(0, 40),
+      isActive: body.isActive !== false,
+      sortOrder: Math.max(0, Math.round(Number(body.sortOrder) || 0)),
+      updatedAt: serverTimestamp(),
+    };
+    await setDoc(doc(db, 'banners', String(id)), payload);
+    return { banner: payload } as T;
+  }
+  if (banMatch && method === 'DELETE') {
+    await deleteDoc(doc(db, 'banners', banMatch[1]));
+    return { ok: true } as T;
+  }
+
+  // ---- ADMIN CUSTOMERS ----
+  if (pathname === '/api/admin/customers' && method === 'GET') {
+    const snap = await getDocs(query(collection(db, 'orders'), limit(200)));
+    const orders = snap.docs.map((d) => docToOrder(d.data()));
+    return { customers: buildCustomersFromOrders(orders, search.get('q') || '') } as T;
+  }
+
+  const custMatch = pathname.match(/^\/api\/admin\/customers\/(\d+)$/);
+  if (custMatch && method === 'GET') {
+    const snap = await getDocs(query(collection(db, 'orders'), limit(200)));
+    const orders = snap.docs.map((d) => docToOrder(d.data()));
+    const list = buildCustomersFromOrders(orders);
+    const found = list.find((c) => c.id === Number(custMatch[1]));
+    if (!found) throw new Error('Customer not found.');
+    return { customer: found } as T;
+  }
+
+  // ---- ADMIN ANALYTICS ----
+  if (pathname === '/api/admin/analytics' && method === 'GET') {
+    const [oSnap, pSnap, cSnap] = await Promise.all([
+      getDocs(query(collection(db, 'orders'), limit(200))),
+      getDocs(query(collection(db, 'products'), limit(200))),
+      getDocs(query(collection(db, 'categories'), limit(100))),
+    ]);
+    const orders = oSnap.docs.map((d) => docToOrder(d.data()));
+    const products = pSnap.docs.map((d) => docToProduct(d.data()));
+    const categories = cSnap.docs.map((d) => d.data() as Category);
+    const analytics = buildAnalyticsFromOrders(
+      orders,
+      products,
+      categories,
+      search.get('range') || '30d',
+      search.get('from') || undefined,
+      search.get('to') || undefined,
+    );
+    return { analytics } as T;
+  }
+
+  // ---- ADMIN VISITORS ----
+  if (pathname === '/api/admin/visitors' && method === 'GET') {
+    const snap = await getDocs(query(collection(db, 'visitors'), limit(100)));
+    const cutoff = Date.now() - 120_000;
+    const active = snap.docs
+      .map((d) => {
+        const v = d.data();
+        return {
+          sessionId: v.sessionId,
+          currentPage: v.page || 'Home',
+          currentPath: v.path || '/',
+          productTitle: null,
+          trafficSource: 'Direct',
+          deviceType: 'Web',
+          country: 'UAE',
+          lastSeenAt: toIso(v.updatedAt),
+          ms: new Date(toIso(v.updatedAt)).getTime(),
+        };
+      })
+      .filter((v) => v.ms >= cutoff);
+
+    const visitors: LiveVisitorsSnapshot = {
+      activeCount: active.length,
+      homepageCount: active.filter((v) => v.currentPath === '/').length,
+      productPageCount: active.filter((v) => v.currentPath.startsWith('/product/')).length,
+      mostViewedProducts: [],
+      activeSessions: active.map(({ ms: _ms, ...rest }) => rest),
+      updatedAt: new Date().toISOString(),
+    };
+    return { visitors } as T;
+  }
+
+  if (pathname === '/api/admin/change-password' && method === 'POST') {
+    throw new Error('Admin sign-in is now managed securely via Google Account (qarnikhan46@gmail.com). Please manage your password in your Google Account settings.');
+  }
+
+  throw new Error(`Unsupported Firebase action: ${method} ${pathname}`);
+}

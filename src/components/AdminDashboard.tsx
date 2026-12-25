@@ -38,7 +38,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { apiFetch, getAnalyticsLabel, isGitHubPagesWithoutApi, isStaticMode } from '../lib/api';
+import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
+import { doc, getDoc } from 'firebase/firestore';
+import { apiFetch, getAnalyticsLabel } from '../lib/api';
+import { ADMIN_EMAIL, auth, db, googleProvider } from '../lib/firebase';
+import { seedInitialStoreToFirebase } from '../lib/firebaseStore';
 import {
   formatAEDFull,
   ORDER_STATUSES,
@@ -131,14 +135,9 @@ export function AdminDashboard({
   const [token, setToken] = useState<string | null>(null);
   const [admin, setAdmin] = useState<AdminIdentity | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
-  const [setupRequired, setSetupRequired] = useState(false);
-
-  // Auth forms
-  const [authName, setAuthName] = useState('Store Owner');
-  const [authEmail, setAuthEmail] = useState('');
-  const [authPassword, setAuthPassword] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
+  const [seeding, setSeeding] = useState(false);
 
   // Dashboard state
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -180,19 +179,43 @@ export function AdminDashboard({
     toastTimer.current = window.setTimeout(() => setToast(null), 3500);
   }, []);
 
-  // Check initial auth status
+  // Listen to Firebase Google Auth state
   useEffect(() => {
-    if (isStaticMode() || isGitHubPagesWithoutApi()) {
-      setAuthChecking(false);
-      return;
-    }
-    apiFetch<{ setupRequired: boolean; authenticated: boolean; admin: AdminIdentity | null }>('/api/auth/status')
-      .then((res) => {
-        setSetupRequired(res.setupRequired);
-        if (res.authenticated && res.admin) setAdmin(res.admin);
-      })
-      .catch(() => {})
-      .finally(() => setAuthChecking(false));
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      try {
+        if (!user) {
+          setToken(null);
+          setAdmin(null);
+          return;
+        }
+        let allowed = Boolean(user.emailVerified && user.email === ADMIN_EMAIL);
+        if (!allowed) {
+          try {
+            const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+            allowed = adminSnap.exists();
+          } catch {
+            allowed = false;
+          }
+        }
+        if (!allowed) {
+          setAuthError(`Access denied for ${user.email || 'this account'}. Please sign in with ${ADMIN_EMAIL}.`);
+          setToken(null);
+          setAdmin(null);
+          return;
+        }
+        setAuthError(null);
+        setToken('firebase');
+        setAdmin({
+          id: 1,
+          email: user.email || ADMIN_EMAIL,
+          name: user.displayName || 'Store Owner',
+          role: 'owner',
+        });
+      } finally {
+        setAuthChecking(false);
+      }
+    });
+    return () => unsubscribe();
   }, []);
 
   const fetchAll = useCallback(async () => {
@@ -247,107 +270,62 @@ export function AdminDashboard({
     }
   }, [token, fetchAll]);
 
-  // Authenticated SSE stream for Live Visitors (uses fetch ReadableStream so Bearer token stays out of URLs)
-  useEffect(() => {
-    if (!token) return;
-    const ctrl = new AbortController();
-    let active = true;
-    let reconnectTimer: number | null = null;
-
-    const connect = async () => {
-      try {
-        const res = await fetch('/api/admin/visitors/stream', {
-          headers: { Authorization: `Bearer ${token}` },
-          signal: ctrl.signal,
-        });
-        if (!res.ok || !res.body) return;
-        const reader = res.body.getReader();
-        const dec = new TextDecoder();
-        let buffer = '';
-        while (active) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += dec.decode(value, { stream: true });
-          const chunks = buffer.split('\n\n');
-          buffer = chunks.pop() || '';
-          for (const chunk of chunks) {
-            const line = chunk.split('\n').find((l) => l.startsWith('data: '));
-            if (line) {
-              try {
-                const snap = JSON.parse(line.slice(6)) as LiveVisitorsSnapshot;
-                setVisitors(snap);
-              } catch {
-                // ignore malformed frame
-              }
-            }
-          }
-        }
-      } catch {
-        // reconnect if not aborted
-      }
-      if (active && !ctrl.signal.aborted) {
-        reconnectTimer = window.setTimeout(connect, 4000);
-      }
-    };
-
-    connect();
-    return () => {
-      active = false;
-      ctrl.abort();
-      if (reconnectTimer) window.clearTimeout(reconnectTimer);
-    };
-  }, [token]);
-
   const handleChanged = async () => {
     await fetchAll();
     await onStorefrontUpdated();
   };
 
-  const handleAuthSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleGoogleSignIn = async () => {
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const endpoint = setupRequired ? '/api/auth/setup' : '/api/auth/login';
-      const body = setupRequired
-        ? { name: authName, email: authEmail, password: authPassword }
-        : { email: authEmail, password: authPassword };
-      const res = await apiFetch<{ token: string; admin: AdminIdentity }>(endpoint, {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
-      setToken(res.token);
-      setAdmin(res.admin);
-      setSetupRequired(false);
-      setAuthPassword('');
+      await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Authentication failed.');
+      setAuthError(err instanceof Error ? err.message : 'Google sign-in cancelled or failed.');
     } finally {
       setAuthBusy(false);
     }
   };
 
   const handleLogout = async () => {
-    if (token) {
-      await apiFetch('/api/auth/logout', { method: 'POST' }, token).catch(() => {});
-    }
+    await signOut(auth).catch(() => {});
     setToken(null);
     setAdmin(null);
   };
 
-  const handleExportCsv = async () => {
-    if (!token) return;
+  const handleSeedStore = async () => {
+    setSeeding(true);
     try {
-      const q = new URLSearchParams();
-      if (orderStatusFilter !== 'all') q.set('status', orderStatusFilter);
-      if (orderFrom) q.set('from', orderFrom);
-      if (orderTo) q.set('to', orderTo);
-      if (showArchived) q.set('archived', '1');
-      const res = await fetch(`/api/admin/orders/export/csv?${q.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) throw new Error('Export failed');
-      const blob = await res.blob();
+      await seedInitialStoreToFirebase();
+      notify('Store data initialized in Firebase Firestore!');
+      await handleChanged();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not initialize store data.', true);
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleExportCsv = async () => {
+    try {
+      const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const header = ['Order Number', 'Date', 'Customer', 'Phone', 'Address', 'Status', 'Total AED', 'Coupon', 'Items'].join(',');
+      const rows = orders.map((o) =>
+        [
+          o.orderNumber,
+          o.createdAt,
+          o.customerName,
+          o.customerPhone,
+          o.deliveryAddress,
+          o.status,
+          (o.totalFils / 100).toFixed(2),
+          o.couponCode || '',
+          o.items.map((it) => `${it.quantity}x ${it.productTitle}`).join(' | '),
+        ]
+          .map(esc)
+          .join(','),
+      );
+      const blob = new Blob([[header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -444,31 +422,7 @@ export function AdminDashboard({
     );
   }
 
-  if (isStaticMode() || isGitHubPagesWithoutApi()) {
-    return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f6f6f7] p-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm">
-          <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-[#1D4ED8]">
-            <Lock className="h-5 w-5" />
-          </div>
-          <h1 className="text-xl font-bold text-slate-900">Backend Server Required</h1>
-          <p className="mt-2 text-sm text-slate-600">
-            GitHub Pages only hosts the static storefront. To use the Admin Panel, orders, and database, deploy the full Node.js app (Render, Railway, or AI Studio Publish).
-          </p>
-          <button
-            type="button"
-            onClick={onBackToStore}
-            className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1E40AF]"
-          >
-            <ArrowLeft className="h-4 w-4" />
-            Back to storefront
-          </button>
-        </div>
-      </div>
-    );
-  }
-
-  // First-run setup or login screen
+  // Firebase Google Admin Sign-In screen
   if (!token || !admin) {
     return (
       <div className="flex min-h-screen flex-col items-center justify-center bg-[#f6f6f7] p-4">
@@ -481,69 +435,29 @@ export function AdminDashboard({
             <ArrowLeft className="h-3.5 w-3.5" />
             Back to storefront
           </button>
-          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-[#008060]/10 text-[#008060]">
+          <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-[#1D4ED8]">
             <Lock className="h-5 w-5" />
           </div>
-          <h1 className="text-xl font-bold text-slate-900">
-            {setupRequired ? 'Claim Admin Access' : 'Store Admin Sign In'}
-          </h1>
+          <h1 className="text-xl font-bold text-slate-900">Store Admin Sign In</h1>
           <p className="mt-1 text-sm text-slate-500">
-            {setupRequired
-              ? 'First-run setup: create your owner credentials. Your password is hashed on the server with scrypt and this setup locks immediately after saving.'
-              : 'Enter your store owner credentials to manage orders, products, bundles, and analytics.'}
+            Sign in with your verified Google owner account ({ADMIN_EMAIL}) to manage live products, Hero banner, orders, pixels, and settings in Firebase.
           </p>
 
-          <form onSubmit={handleAuthSubmit} className="mt-5 space-y-3.5">
-            {setupRequired && (
-              <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">Name</label>
-                <input
-                  required
-                  value={authName}
-                  onChange={(e) => setAuthName(e.target.value)}
-                  className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#008060]"
-                />
-              </div>
-            )}
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">
-                Email {setupRequired ? '' : '(optional if ADMIN_PASSWORD is set)'}
-              </label>
-              <input
-                type="email"
-                required={setupRequired}
-                value={authEmail}
-                onChange={(e) => setAuthEmail(e.target.value)}
-                placeholder="owner@martdubai.shop"
-                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#008060]"
-              />
+          {authError && (
+            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+              {authError}
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">Password</label>
-              <input
-                type="password"
-                required
-                minLength={setupRequired ? 8 : 1}
-                value={authPassword}
-                onChange={(e) => setAuthPassword(e.target.value)}
-                placeholder={setupRequired ? 'Minimum 8 characters' : 'Enter admin password'}
-                className="h-10 w-full rounded-lg border border-slate-300 px-3 text-sm outline-none focus:border-[#008060]"
-              />
-            </div>
-            {authError && (
-              <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
-                {authError}
-              </div>
-            )}
-            <button
-              type="submit"
-              disabled={authBusy}
-              className="flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#008060] text-sm font-semibold text-white transition hover:bg-[#006e52] disabled:opacity-50"
-            >
-              {authBusy && <Loader2 className="h-4 w-4 animate-spin" />}
-              {setupRequired ? 'Save Admin Account & Enter' : 'Sign In'}
-            </button>
-          </form>
+          )}
+
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={authBusy}
+            className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-[#1D4ED8] text-sm font-semibold text-white transition hover:bg-[#1E40AF] disabled:opacity-50"
+          >
+            {authBusy && <Loader2 className="h-4 w-4 animate-spin" />}
+            Sign in with Google
+          </button>
         </div>
       </div>
     );
@@ -672,6 +586,25 @@ export function AdminDashboard({
         </header>
 
         <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">
+          {products.length === 0 && !loadingData && (
+            <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
+              <div>
+                <p className="font-bold">Firebase database is empty</p>
+                <p className="text-xs text-blue-800">
+                  Click once to save your initial 5 products, 3 categories, Hero banner, banners, deals, and store settings into Firestore.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleSeedStore}
+                disabled={seeding}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2 text-xs font-bold text-white hover:bg-[#1E40AF] disabled:opacity-50"
+              >
+                {seeding && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                Initialize Store Data
+              </button>
+            </div>
+          )}
           {/* 1. OVERVIEW */}
           {tab === 'overview' && (
             <div className="space-y-6">

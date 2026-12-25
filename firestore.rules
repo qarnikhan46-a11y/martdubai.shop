@@ -1,0 +1,390 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'qarnikhan46@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidOptStr(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidOptInt(data, field, minVal, maxVal) {
+      return !(field in data) || data[field] == null || (data[field] is int && data[field] >= minVal && data[field] <= maxVal);
+    }
+
+    function isValidOptBool(data, field) {
+      return !(field in data) || data[field] == null || data[field] is bool;
+    }
+
+    function isValidOrderStatus(s) {
+      return s in [
+        'Pending',
+        'Confirmed',
+        'Processing',
+        'Shipped',
+        'Out for Delivery',
+        'Delivered',
+        'Cancelled',
+        'Failed'
+      ];
+    }
+
+    function isValidStoreSettings(d) {
+      return d.keys().hasAll(['storeName', 'websiteTitle', 'currency', 'shippingFeeFils', 'sections', 'updatedAt'])
+        && d.keys().hasOnly([
+          'storeName', 'websiteTitle', 'logoUrl', 'announcementEnabled', 'announcementText',
+          'contactEmail', 'contactPhone', 'contactAddress', 'footerAbout', 'footerCopyright',
+          'currency', 'currencyLabel', 'shippingFeeFils', 'freeDeliveryLabel', 'codBadgeText',
+          'sections', 'whatsapp', 'pixels', 'heroProductIds', 'updatedAt'
+        ])
+        && d.storeName is string && d.storeName.size() >= 1 && d.storeName.size() <= 100
+        && d.websiteTitle is string && d.websiteTitle.size() <= 160
+        && isValidOptStr(d, 'logoUrl', 2048)
+        && isValidOptBool(d, 'announcementEnabled')
+        && isValidOptStr(d, 'announcementText', 300)
+        && isValidOptStr(d, 'contactEmail', 160)
+        && isValidOptStr(d, 'contactPhone', 40)
+        && isValidOptStr(d, 'contactAddress', 300)
+        && isValidOptStr(d, 'footerAbout', 600)
+        && isValidOptStr(d, 'footerCopyright', 200)
+        && d.currency is string && d.currency.size() <= 10
+        && isValidOptStr(d, 'currencyLabel', 16)
+        && d.shippingFeeFils is int && d.shippingFeeFils >= 0 && d.shippingFeeFils <= 500000
+        && isValidOptStr(d, 'freeDeliveryLabel', 120)
+        && isValidOptStr(d, 'codBadgeText', 120)
+        && d.sections is list && d.sections.size() <= 20
+        && (d.sections.size() == 0 || d.sections[0] is map)
+        && (!( 'whatsapp' in d) || d.whatsapp is map)
+        && (!( 'pixels' in d) || d.pixels is map)
+        && (!( 'heroProductIds' in d) || (d.heroProductIds is list && d.heroProductIds.size() <= 40 && (d.heroProductIds.size() == 0 || d.heroProductIds[0] is int)))
+        && d.updatedAt == request.time;
+    }
+
+    function isValidCategory(d) {
+      return d.keys().hasAll(['id', 'name', 'slug', 'sortOrder', 'isActive', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'name', 'slug', 'description', 'imageUrl', 'sortOrder', 'isActive', 'updatedAt'])
+        && d.id is int && d.id >= 1
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.slug is string && d.slug.size() >= 1 && d.slug.size() <= 140
+        && isValidOptStr(d, 'description', 500)
+        && isValidOptStr(d, 'imageUrl', 200000)
+        && d.sortOrder is int && d.sortOrder >= 0 && d.sortOrder <= 10000
+        && d.isActive is bool
+        && d.updatedAt == request.time;
+    }
+
+    function isValidProduct(d) {
+      return d.keys().hasAll(['id', 'title', 'slug', 'regularPriceFils', 'effectivePriceFils', 'status', 'images', 'updatedAt'])
+        && d.keys().hasOnly([
+          'id', 'title', 'slug', 'sku', 'shortDesc', 'description', 'ingredients',
+          'allergensHas', 'allergensMay', 'categoryId', 'regularPriceFils', 'salePriceFils',
+          'effectivePriceFils', 'stockQty', 'trackInventory', 'status', 'isFeatured',
+          'showInHero', 'heroSortOrder', 'tags', 'coat', 'stageColor', 'proteinLabel',
+          'seoTitle', 'seoDescription', 'sortOrder', 'images', 'variants', 'bundles',
+          'foilIndex', 'createdAt', 'updatedAt'
+        ])
+        && d.id is int && d.id >= 1
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 180
+        && d.slug is string && d.slug.size() >= 1 && d.slug.size() <= 200
+        && isValidOptStr(d, 'sku', 80)
+        && isValidOptStr(d, 'shortDesc', 500)
+        && isValidOptStr(d, 'description', 6000)
+        && isValidOptStr(d, 'ingredients', 2000)
+        && isValidOptStr(d, 'allergensHas', 500)
+        && isValidOptStr(d, 'allergensMay', 500)
+        && isValidOptInt(d, 'categoryId', 0, 1000000000)
+        && d.regularPriceFils is int && d.regularPriceFils >= 0 && d.regularPriceFils <= 50000000
+        && isValidOptInt(d, 'salePriceFils', 0, 50000000)
+        && d.effectivePriceFils is int && d.effectivePriceFils >= 0 && d.effectivePriceFils <= 50000000
+        && isValidOptInt(d, 'stockQty', 0, 1000000)
+        && isValidOptBool(d, 'trackInventory')
+        && d.status in ['active', 'draft', 'archived']
+        && isValidOptBool(d, 'isFeatured')
+        && isValidOptBool(d, 'showInHero')
+        && isValidOptInt(d, 'heroSortOrder', 0, 10000)
+        && (!( 'tags' in d) || (d.tags is list && d.tags.size() <= 30 && (d.tags.size() == 0 || d.tags[0] is string)))
+        && isValidOptStr(d, 'coat', 160)
+        && isValidOptStr(d, 'stageColor', 40)
+        && isValidOptStr(d, 'proteinLabel', 60)
+        && isValidOptStr(d, 'seoTitle', 200)
+        && isValidOptStr(d, 'seoDescription', 400)
+        && isValidOptInt(d, 'sortOrder', 0, 10000)
+        && d.images is list && d.images.size() <= 10
+        && (d.images.size() == 0 || d.images[0] is map)
+        && (!( 'variants' in d) || (d.variants is list && d.variants.size() <= 30 && (d.variants.size() == 0 || d.variants[0] is map)))
+        && (!( 'bundles' in d) || (d.bundles is list && d.bundles.size() <= 20 && (d.bundles.size() == 0 || d.bundles[0] is map)))
+        && isValidOptInt(d, 'foilIndex', 0, 20)
+        && isValidOptStr(d, 'createdAt', 64)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidBanner(d) {
+      return d.keys().hasAll(['id', 'title', 'sortOrder', 'isActive', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'title', 'subtitle', 'imageUrl', 'ctaLabel', 'ctaLink', 'badgeText', 'bgColor', 'isActive', 'sortOrder', 'updatedAt'])
+        && d.id is int && d.id >= 1
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && isValidOptStr(d, 'subtitle', 320)
+        && isValidOptStr(d, 'imageUrl', 200000)
+        && isValidOptStr(d, 'ctaLabel', 80)
+        && isValidOptStr(d, 'ctaLink', 400)
+        && isValidOptStr(d, 'badgeText', 60)
+        && isValidOptStr(d, 'bgColor', 40)
+        && d.sortOrder is int && d.sortOrder >= 0 && d.sortOrder <= 10000
+        && d.isActive is bool
+        && d.updatedAt == request.time;
+    }
+
+    function isValidDealSection(d) {
+      return d.keys().hasAll(['id', 'title', 'slotLimit', 'sortOrder', 'isActive', 'items', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'title', 'subtitle', 'slotLimit', 'sortOrder', 'isActive', 'items', 'createdAt', 'updatedAt'])
+        && d.id is int && d.id >= 1
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 140
+        && isValidOptStr(d, 'subtitle', 300)
+        && d.slotLimit is int && d.slotLimit >= 1 && d.slotLimit <= 100
+        && d.sortOrder is int && d.sortOrder >= 0 && d.sortOrder <= 10000
+        && d.isActive is bool
+        && d.items is list && d.items.size() <= 100
+        && (d.items.size() == 0 || d.items[0] is map)
+        && isValidOptStr(d, 'createdAt', 64)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidDiscount(d) {
+      return d.keys().hasAll(['id', 'code', 'type', 'value', 'isActive', 'updatedAt'])
+        && d.keys().hasOnly([
+          'id', 'code', 'type', 'value', 'minOrderFils', 'maxDiscountFils',
+          'expiresAt', 'usageLimit', 'usedCount', 'scope', 'scopeIds',
+          'isActive', 'createdAt', 'updatedAt'
+        ])
+        && d.id is int && d.id >= 1
+        && d.code is string && d.code.size() >= 1 && d.code.size() <= 40 && d.code.matches('^[A-Z0-9_\\-]+$')
+        && d.type in ['percent', 'fixed']
+        && d.value is int && d.value >= 1 && d.value <= 50000000
+        && isValidOptInt(d, 'minOrderFils', 0, 50000000)
+        && isValidOptInt(d, 'maxDiscountFils', 0, 50000000)
+        && isValidOptStr(d, 'expiresAt', 64)
+        && isValidOptInt(d, 'usageLimit', 0, 1000000)
+        && isValidOptInt(d, 'usedCount', 0, 1000000)
+        && (!( 'scope' in d) || d.scope in ['all', 'products', 'categories'])
+        && (!( 'scopeIds' in d) || (d.scopeIds is list && d.scopeIds.size() <= 100 && (d.scopeIds.size() == 0 || d.scopeIds[0] is int)))
+        && d.isActive is bool
+        && isValidOptStr(d, 'createdAt', 64)
+        && d.updatedAt == request.time;
+    }
+
+    function isValidOrderCreate(d) {
+      return d.keys().hasAll([
+          'id', 'orderNumber', 'trackKey', 'customerName', 'customerPhone',
+          'deliveryAddress', 'paymentMethod', 'status', 'subtotalFils',
+          'discountFils', 'shippingFils', 'totalFils', 'items', 'history',
+          'isArchived', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'id', 'orderNumber', 'trackKey', 'customerName', 'customerPhone',
+          'deliveryAddress', 'paymentMethod', 'status', 'subtotalFils',
+          'discountFils', 'shippingFils', 'totalFils', 'couponCode',
+          'notes', 'isArchived', 'items', 'history',
+          'createdAt', 'updatedAt'
+        ])
+        && d.id is int && d.id >= 1
+        && d.orderNumber is string && d.orderNumber.size() >= 4 && d.orderNumber.size() <= 40
+        && isValidId(d.trackKey)
+        && d.customerName is string && d.customerName.size() >= 2 && d.customerName.size() <= 120
+        && d.customerPhone is string && d.customerPhone.size() >= 7 && d.customerPhone.size() <= 40
+        && d.deliveryAddress is string && d.deliveryAddress.size() >= 1 && d.deliveryAddress.size() <= 500
+        && d.paymentMethod == 'Cash on Delivery'
+        && d.status == 'Pending'
+        && d.subtotalFils is int && d.subtotalFils >= 0 && d.subtotalFils <= 50000000
+        && d.discountFils is int && d.discountFils >= 0 && d.discountFils <= 50000000
+        && d.shippingFils is int && d.shippingFils >= 0 && d.shippingFils <= 500000
+        && d.totalFils is int && d.totalFils >= 0 && d.totalFils <= 50000000
+        && isValidOptStr(d, 'couponCode', 40)
+        && isValidOptStr(d, 'notes', 1000)
+        && d.isArchived == false
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 30 && d.items[0] is map
+        && d.history is list && d.history.size() >= 1 && d.history.size() <= 50 && d.history[0] is map
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidOrderUpdate(d) {
+      return isValidOrderStatus(d.status)
+        && isValidOptStr(d, 'notes', 1000)
+        && d.isArchived is bool
+        && d.history is list && d.history.size() >= 1 && d.history.size() <= 80 && d.history[0] is map
+        && d.updatedAt == request.time;
+    }
+
+    function isValidOrderTrackCreate(d) {
+      return d.keys().hasAll([
+          'orderId', 'orderNumber', 'status', 'paymentMethod',
+          'subtotalFils', 'discountFils', 'shippingFils', 'totalFils',
+          'items', 'history', 'createdAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'orderId', 'orderNumber', 'status', 'paymentMethod',
+          'subtotalFils', 'discountFils', 'shippingFils', 'totalFils',
+          'couponCode', 'items', 'history', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(d.orderId)
+        && d.orderNumber is string && d.orderNumber.size() >= 4 && d.orderNumber.size() <= 40
+        && d.status == 'Pending'
+        && d.paymentMethod == 'Cash on Delivery'
+        && d.subtotalFils is int && d.subtotalFils >= 0 && d.subtotalFils <= 50000000
+        && d.discountFils is int && d.discountFils >= 0 && d.discountFils <= 50000000
+        && d.shippingFils is int && d.shippingFils >= 0 && d.shippingFils <= 500000
+        && d.totalFils is int && d.totalFils >= 0 && d.totalFils <= 50000000
+        && isValidOptStr(d, 'couponCode', 40)
+        && d.items is list && d.items.size() >= 1 && d.items.size() <= 30 && d.items[0] is map
+        && d.history is list && d.history.size() >= 1 && d.history.size() <= 50 && d.history[0] is map
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidOrderTrackUpdate(d) {
+      return isValidOrderStatus(d.status)
+        && d.history is list && d.history.size() >= 1 && d.history.size() <= 80 && d.history[0] is map
+        && d.updatedAt == request.time;
+    }
+
+    function isValidVisitor(d) {
+      return d.keys().hasAll(['sessionId', 'page', 'path', 'isActive', 'updatedAt'])
+        && d.keys().hasOnly(['sessionId', 'page', 'path', 'productId', 'isActive', 'updatedAt'])
+        && isValidId(d.sessionId)
+        && d.page is string && d.page.size() <= 140
+        && d.path is string && d.path.size() <= 240
+        && isValidOptInt(d, 'productId', 1, 1000000000)
+        && d.isActive is bool
+        && d.updatedAt == request.time;
+    }
+
+    // Startup connection check document
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // Admin registry (managed server-side / console; never writable by clients)
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && isSignedIn() && (uid == request.auth.uid || isAdmin());
+      allow list, write: if false;
+    }
+
+    // Public store settings
+    match /store/{docId} {
+      allow get: if isValidId(docId) && docId == 'settings';
+      allow create, update: if isAdmin() && isValidId(docId) && docId == 'settings' && isValidStoreSettings(incoming());
+    }
+
+    // Public catalog collections (Admin write)
+    match /categories/{catId} {
+      allow get: if isValidId(catId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(catId) && isValidCategory(incoming());
+      allow delete: if isAdmin() && isValidId(catId);
+    }
+
+    match /products/{prodId} {
+      allow get: if isValidId(prodId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(prodId) && isValidProduct(incoming());
+      allow delete: if isAdmin() && isValidId(prodId);
+    }
+
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(bannerId) && isValidBanner(incoming());
+      allow delete: if isAdmin() && isValidId(bannerId);
+    }
+
+    match /dealSections/{dealId} {
+      allow get: if isValidId(dealId);
+      allow list: if true;
+      allow create, update: if isAdmin() && isValidId(dealId) && isValidDealSection(incoming());
+      allow delete: if isAdmin() && isValidId(dealId);
+    }
+
+    // Discounts: single-code lookup for checkout; list & write Admin-only
+    match /discounts/{discId} {
+      allow get: if isValidId(discId);
+      allow list: if isAdmin();
+      allow create, update: if isAdmin() && isValidId(discId) && isValidDiscount(incoming());
+      allow delete: if isAdmin() && isValidId(discId);
+    }
+
+    // Private orders containing PII (Admin-only read/list/update/delete; public create with atomic orderTrack mirror)
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(orderId)
+        && isValidOrderCreate(incoming())
+        && existsAfter(/databases/$(database)/documents/orderTrack/$(incoming().trackKey));
+      allow update: if isAdmin()
+        && isValidId(orderId)
+        && isValidOrderUpdate(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().trackKey == existing().trackKey
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'notes', 'isArchived', 'history', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // Public PII-free tracking mirror keyed by SHA-256 hash of orderNumber:phone
+    match /orderTrack/{trackKey} {
+      allow get: if isValidId(trackKey);
+      allow list: if false;
+      allow create: if isValidId(trackKey)
+        && isValidOrderTrackCreate(incoming())
+        && existsAfter(/databases/$(database)/documents/orders/$(incoming().orderId));
+      allow update: if isAdmin()
+        && isValidId(trackKey)
+        && isValidOrderTrackUpdate(incoming())
+        && incoming().orderId == existing().orderId
+        && incoming().orderNumber == existing().orderNumber
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'history', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(trackKey);
+    }
+
+    // Live visitor heartbeats (anonymous write; Admin-only list/delete)
+    match /visitors/{sessionId} {
+      allow create, update: if isValidId(sessionId) && isValidVisitor(incoming());
+      allow list: if isAdmin();
+      allow delete: if isAdmin() && isValidId(sessionId);
+    }
+  }
+}
