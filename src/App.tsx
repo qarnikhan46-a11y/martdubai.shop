@@ -61,13 +61,37 @@ const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
 );
 
+const BASE_PREFIX = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
+
+function stripBase(pathname: string): string {
+  if (!BASE_PREFIX) return pathname || '/';
+  if (pathname === BASE_PREFIX) return '/';
+  if (pathname.startsWith(`${BASE_PREFIX}/`)) {
+    return pathname.slice(BASE_PREFIX.length) || '/';
+  }
+  return pathname || '/';
+}
+
+function withBase(appPath: string): string {
+  const normalized = appPath.startsWith('/') ? appPath : `/${appPath}`;
+  return BASE_PREFIX ? `${BASE_PREFIX}${normalized}` : normalized;
+}
+
+function safeDecode(seg: string): string {
+  try {
+    return decodeURIComponent(seg);
+  } catch {
+    return seg;
+  }
+}
+
 export default function App() {
   const [data, setData] = useState<StorefrontPayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [view, setView] = useState<'home' | 'products' | 'categories' | 'product' | 'admin'>(() => {
-    const p = window.location.pathname;
+    const p = stripBase(window.location.pathname);
     if (p === '/admin') return 'admin';
     if (p === '/products') return 'products';
     if (p === '/categories') return 'categories';
@@ -75,8 +99,9 @@ export default function App() {
     return 'home';
   });
   const [activeSlug, setActiveSlug] = useState<string | null>(() => {
-    if (window.location.pathname.startsWith('/product/')) {
-      return decodeURIComponent(window.location.pathname.replace('/product/', '').split('/')[0] || '');
+    const p = stripBase(window.location.pathname);
+    if (p.startsWith('/product/')) {
+      return safeDecode(p.replace('/product/', '').split('/')[0] || '');
     }
     return null;
   });
@@ -139,7 +164,8 @@ export default function App() {
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
       const saved = localStorage.getItem('mds_uae_cart');
-      return saved ? (JSON.parse(saved) as CartItem[]) : [];
+      const parsed: unknown = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? (parsed as CartItem[]) : [];
     } catch {
       return [];
     }
@@ -156,10 +182,13 @@ export default function App() {
   const loadStorefront = useCallback(async () => {
     try {
       const res = await apiFetch<StorefrontPayload>('/api/storefront');
+      if (!res || !res.settings || !Array.isArray(res.products) || !Array.isArray(res.categories)) {
+        throw new Error('Invalid storefront response from server. Make sure the Node.js backend is running.');
+      }
       setData(res);
       syncPixels(res.settings.pixels);
       setError(null);
-      if (res.settings.websiteTitle && window.location.pathname === '/') {
+      if (res.settings.websiteTitle && stripBase(window.location.pathname) === '/') {
         document.title = res.settings.websiteTitle;
       }
     } catch (err) {
@@ -176,7 +205,7 @@ export default function App() {
   // Browser back/forward sync
   useEffect(() => {
     const onPop = () => {
-      const p = window.location.pathname;
+      const p = stripBase(window.location.pathname);
       const params = new URLSearchParams(window.location.search);
       setCategoriesDropdownOpen(false);
       setMobileCategoriesOpen(false);
@@ -190,7 +219,7 @@ export default function App() {
         setActiveSlug(null);
         setView('categories');
       } else if (p.startsWith('/product/')) {
-        setActiveSlug(decodeURIComponent(p.replace('/product/', '').split('/')[0] || ''));
+        setActiveSlug(safeDecode(p.replace('/product/', '').split('/')[0] || ''));
         setView('product');
       } else {
         setActiveSlug(null);
@@ -208,7 +237,7 @@ export default function App() {
     setCategoriesDropdownOpen(false);
     setMobileCategoriesOpen(false);
     if (nextView === 'admin') {
-      window.history.pushState({}, '', '/admin');
+      window.history.pushState({}, '', withBase('/admin'));
       setView('admin');
       window.scrollTo({ top: 0 });
     } else if (nextView === 'products') {
@@ -218,24 +247,24 @@ export default function App() {
           : 'all';
       setSelectedCategory(cat);
       const url = cat && cat !== 'all' ? `/products?category=${encodeURIComponent(cat)}` : '/products';
-      window.history.pushState({}, '', url);
+      window.history.pushState({}, '', withBase(url));
       setActiveSlug(null);
       setView('products');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (data?.settings.websiteTitle) document.title = `All Products — ${data.settings.storeName}`;
     } else if (nextView === 'categories') {
-      window.history.pushState({}, '', '/categories');
+      window.history.pushState({}, '', withBase('/categories'));
       setActiveSlug(null);
       setView('categories');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       if (data?.settings.websiteTitle) document.title = `All Categories — ${data.settings.storeName}`;
     } else if (nextView === 'product' && typeof slugOrOpts === 'string' && slugOrOpts) {
-      window.history.pushState({}, '', `/product/${encodeURIComponent(slugOrOpts)}`);
+      window.history.pushState({}, '', withBase(`/product/${encodeURIComponent(slugOrOpts)}`));
       setActiveSlug(slugOrOpts);
       setView('product');
       window.scrollTo({ top: 0 });
     } else {
-      window.history.pushState({}, '', '/');
+      window.history.pushState({}, '', withBase('/'));
       setActiveSlug(null);
       setSelectedCategory('all');
       setView('home');

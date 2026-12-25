@@ -33,14 +33,26 @@ export async function apiFetch<T = any>(
   }
   const res = await fetch(url, { ...options, headers });
   const text = await res.text();
+  const contentType = res.headers.get('content-type') || '';
   let data: any = null;
+  let parseFailed = false;
   try {
     data = text ? JSON.parse(text) : null;
   } catch {
+    parseFailed = true;
     data = { error: text || 'Unexpected server response.' };
   }
   if (!res.ok) {
-    throw new Error(data?.error || `Request failed (${res.status})`);
+    throw new Error(
+      typeof data?.error === 'string' && !data.error.trim().startsWith('<')
+        ? data.error
+        : `Request failed (${res.status})`,
+    );
+  }
+  if (parseFailed || (url.startsWith('/api/') && contentType.includes('text/html'))) {
+    throw new Error(
+      'Backend API server is not connected. Deploy the full Node.js server (with npm start) for live products, orders, and Admin.',
+    );
   }
   return data as T;
 }
