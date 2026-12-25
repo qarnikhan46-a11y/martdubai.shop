@@ -43,6 +43,11 @@ export async function apiFetch<T = any>(
     data = { error: text || 'Unexpected server response.' };
   }
   if (!res.ok) {
+    if (url.startsWith('/api/') && res.status === 404 && contentType.includes('text/html')) {
+      throw new Error(
+        'Backend API server is not connected. GitHub Pages only hosts static files—deploy the full Node.js app (npm start) for live products, orders, and Admin.',
+      );
+    }
     throw new Error(
       typeof data?.error === 'string' && !data.error.trim().startsWith('<')
         ? data.error
