@@ -512,7 +512,7 @@ export default function App() {
     setOnlyOnSale(false);
     setSortBy('featured');
     if (view === 'products') {
-      window.history.replaceState({}, '', '/products');
+      window.history.replaceState({}, '', withBase('/products'));
     }
   };
 
