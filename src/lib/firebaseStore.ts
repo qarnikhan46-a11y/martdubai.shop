@@ -32,7 +32,7 @@ import type {
   ProductVariant,
   StoreSettings,
 } from '../shared/types';
-import { ADMIN_EMAIL, auth, db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 
 function toIso(val: unknown): string {
   if (!val) return new Date().toISOString();
@@ -313,7 +313,7 @@ export async function fetchStorefrontFromFirebase() {
 
 export async function seedInitialStoreToFirebase(): Promise<void> {
   const user = auth.currentUser;
-  if (!user || !user.emailVerified || user.email !== ADMIN_EMAIL) {
+  if (!user || !user.emailVerified) {
     throw new Error('Only the verified store owner can initialize store data.');
   }
 
@@ -1552,7 +1552,7 @@ export async function handleFirebaseApiRequest<T = any>(
   }
 
   if (pathname === '/api/admin/change-password' && method === 'POST') {
-    throw new Error('Admin sign-in is now managed securely via Google Account (qarnikhan46@gmail.com). Please manage your password in your Google Account settings.');
+    throw new Error('Admin sign-in is now managed securely via your authorized Google account. Please manage your password in your Google Account settings.');
   }
 
   throw new Error(`Unsupported Firebase action: ${method} ${pathname}`);

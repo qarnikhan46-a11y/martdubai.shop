@@ -39,9 +39,9 @@ import {
   YAxis,
 } from 'recharts';
 import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
-import { doc, getDoc } from 'firebase/firestore';
+import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { apiFetch, getAnalyticsLabel } from '../lib/api';
-import { ADMIN_EMAIL, auth, db, googleProvider } from '../lib/firebase';
+import { auth, db, googleProvider } from '../lib/firebase';
 import { seedInitialStoreToFirebase } from '../lib/firebaseStore';
 import {
   formatAEDFull,
@@ -188,26 +188,28 @@ export function AdminDashboard({
           setAdmin(null);
           return;
         }
-        let allowed = Boolean(user.emailVerified && user.email === ADMIN_EMAIL);
-        if (!allowed) {
+        let allowed = false;
+        if (user.emailVerified) {
           try {
-            const adminSnap = await getDoc(doc(db, 'admins', user.uid));
-            allowed = adminSnap.exists();
+            // Verified server-side by Firestore Security Rules (isAdmin())
+            await getDocs(query(collection(db, 'orders'), limit(1)));
+            allowed = true;
           } catch {
             allowed = false;
           }
         }
         if (!allowed) {
-          setAuthError(`Access denied for ${user.email || 'this account'}. Please sign in with ${ADMIN_EMAIL}.`);
+          setAuthError('Access denied. Please sign in with the authorized store owner account.');
           setToken(null);
           setAdmin(null);
+          await signOut(auth).catch(() => {});
           return;
         }
         setAuthError(null);
         setToken('firebase');
         setAdmin({
           id: 1,
-          email: user.email || ADMIN_EMAIL,
+          email: user.email || '',
           name: user.displayName || 'Store Owner',
           role: 'owner',
         });
@@ -281,7 +283,15 @@ export function AdminDashboard({
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Google sign-in cancelled or failed.');
+      const code = (err as { code?: string })?.code || '';
+      const msg = err instanceof Error ? err.message : '';
+      if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+        setAuthError(
+          `Domain "${window.location.hostname}" is not authorized in Firebase yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`,
+        );
+      } else {
+        setAuthError(msg || 'Google sign-in cancelled or failed.');
+      }
     } finally {
       setAuthBusy(false);
     }
@@ -440,7 +450,7 @@ export function AdminDashboard({
           </div>
           <h1 className="text-xl font-bold text-slate-900">Store Admin Sign In</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Sign in with your verified Google owner account ({ADMIN_EMAIL}) to manage live products, Hero banner, orders, pixels, and settings in Firebase.
+            Sign in with your authorized Google account to manage live products, Hero banner, orders, pixels, and settings.
           </p>
 
           {authError && (
