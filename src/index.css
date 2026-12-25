@@ -773,14 +773,29 @@ html[data-theme="midnight-prism"] .storefront-shell {
   color: var(--ink);
 }
 
-html[data-theme="obsidian-cyber"] .storefront-shell :is(.bg-white, .bg-\[\#F4F6FA\], .bg-slate-50, .bg-slate-100),
-html[data-theme="midnight-prism"] .storefront-shell :is(.bg-white, .bg-\[\#F4F6FA\], .bg-slate-50, .bg-slate-100) {
+html[data-theme="obsidian-cyber"] .storefront-shell :is(.bg-white, .bg-\[\#F4F6FA\], .bg-slate-50, .bg-slate-100, .bg-white\/70),
+html[data-theme="midnight-prism"] .storefront-shell :is(.bg-white, .bg-\[\#F4F6FA\], .bg-slate-50, .bg-slate-100, .bg-white\/70) {
   background-color: var(--surface) !important;
 }
 
-html[data-theme="obsidian-cyber"] .storefront-shell :is(.bg-slate-50\/80, .bg-white\/65),
-html[data-theme="midnight-prism"] .storefront-shell :is(.bg-slate-50\/80, .bg-white\/65) {
+html[data-theme="obsidian-cyber"] .storefront-shell :is(.bg-slate-50\/80, .bg-white\/65, .bg-\[\#F8FAFC\], .bg-\[\#F1F5F9\]),
+html[data-theme="midnight-prism"] .storefront-shell :is(.bg-slate-50\/80, .bg-white\/65, .bg-\[\#F8FAFC\], .bg-\[\#F1F5F9\]) {
   background-color: var(--surface-soft) !important;
+}
+
+html[data-theme="obsidian-cyber"] .storefront-shell :is(.bg-blue-50, .bg-blue-50\/70),
+html[data-theme="midnight-prism"] .storefront-shell :is(.bg-blue-50, .bg-blue-50\/70) {
+  background-color: rgba(var(--accent-rgb), 0.18) !important;
+}
+
+html[data-theme="obsidian-cyber"] .storefront-shell .bg-emerald-50,
+html[data-theme="midnight-prism"] .storefront-shell .bg-emerald-50 {
+  background-color: rgba(16, 185, 129, 0.16) !important;
+}
+
+html[data-theme="obsidian-cyber"] .storefront-shell .bg-rose-50,
+html[data-theme="midnight-prism"] .storefront-shell .bg-rose-50 {
+  background-color: rgba(244, 63, 94, 0.16) !important;
 }
 
 html[data-theme="obsidian-cyber"] .storefront-shell :is(.text-\[\#0F172A\], .text-slate-900, .text-slate-800),
@@ -788,25 +803,37 @@ html[data-theme="midnight-prism"] .storefront-shell :is(.text-\[\#0F172A\], .tex
   color: var(--ink) !important;
 }
 
-html[data-theme="obsidian-cyber"] .storefront-shell :is(.text-slate-700, .text-slate-600),
-html[data-theme="midnight-prism"] .storefront-shell :is(.text-slate-700, .text-slate-600) {
+html[data-theme="obsidian-cyber"] .storefront-shell :is(.text-slate-700, .text-slate-600, .text-\[\#334155\], .text-\[\#475569\]),
+html[data-theme="midnight-prism"] .storefront-shell :is(.text-slate-700, .text-slate-600, .text-\[\#334155\], .text-\[\#475569\]) {
   color: var(--ink-secondary) !important;
 }
 
-html[data-theme="obsidian-cyber"] .storefront-shell :is(.text-slate-500, .text-slate-400),
-html[data-theme="midnight-prism"] .storefront-shell :is(.text-slate-500, .text-slate-400) {
+html[data-theme="obsidian-cyber"] .storefront-shell :is(.text-slate-500, .text-slate-400, .text-\[\#64748B\], .text-\[\#94A3B8\]),
+html[data-theme="midnight-prism"] .storefront-shell :is(.text-slate-500, .text-slate-400, .text-\[\#64748B\], .text-\[\#94A3B8\]) {
   color: var(--ink-muted) !important;
 }
 
-html[data-theme="obsidian-cyber"] .storefront-shell :is(.border-slate-100, .border-slate-200, .border-slate-200\/80, .border-slate-300),
-html[data-theme="midnight-prism"] .storefront-shell :is(.border-slate-100, .border-slate-200, .border-slate-200\/80, .border-slate-300) {
+html[data-theme="obsidian-cyber"] .storefront-shell :is(.text-emerald-800, .text-emerald-900),
+html[data-theme="midnight-prism"] .storefront-shell :is(.text-emerald-800, .text-emerald-900) {
+  color: #6ee7b7 !important;
+}
+
+html[data-theme="obsidian-cyber"] .storefront-shell .text-rose-700,
+html[data-theme="midnight-prism"] .storefront-shell .text-rose-700 {
+  color: #fda4af !important;
+}
+
+html[data-theme="obsidian-cyber"] .storefront-shell :is(.border-slate-100, .border-slate-200, .border-slate-200\/70, .border-slate-200\/80, .border-slate-300),
+html[data-theme="midnight-prism"] .storefront-shell :is(.border-slate-100, .border-slate-200, .border-slate-200\/70, .border-slate-200\/80, .border-slate-300) {
   border-color: var(--ink-line) !important;
 }
 
 html[data-theme="obsidian-cyber"] .storefront-shell input,
 html[data-theme="obsidian-cyber"] .storefront-shell select,
+html[data-theme="obsidian-cyber"] .storefront-shell textarea,
 html[data-theme="midnight-prism"] .storefront-shell input,
-html[data-theme="midnight-prism"] .storefront-shell select {
+html[data-theme="midnight-prism"] .storefront-shell select,
+html[data-theme="midnight-prism"] .storefront-shell textarea {
   background-color: var(--surface-soft);
   color: var(--ink);
   border-color: var(--ink-line);

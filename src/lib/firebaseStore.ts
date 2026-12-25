@@ -14,23 +14,24 @@ import {
 } from 'firebase/firestore';
 import { STOREFRONT_FALLBACK } from '../data/storefrontFallback';
 import { extractPixelId, type PixelPlatform } from '../shared/pixels';
-import type {
-  AnalyticsSummary,
-  Banner,
-  BundleOffer,
-  Category,
-  Customer,
-  DealSection,
-  DealSectionItem,
-  DiscountCode,
-  LiveVisitorsSnapshot,
-  Order,
-  OrderItem,
-  OrderStatus,
-  Product,
-  ProductImage,
-  ProductVariant,
-  StoreSettings,
+import {
+  formatAEDFull,
+  type AnalyticsSummary,
+  type Banner,
+  type BundleOffer,
+  type Category,
+  type Customer,
+  type DealSection,
+  type DealSectionItem,
+  type DiscountCode,
+  type LiveVisitorsSnapshot,
+  type Order,
+  type OrderItem,
+  type OrderStatus,
+  type Product,
+  type ProductImage,
+  type ProductVariant,
+  type StoreSettings,
 } from '../shared/types';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 
@@ -481,7 +482,7 @@ export async function computeQuoteFromFirebase(
         } else if (overLimit) {
           couponMessage = 'Coupon usage limit reached.';
         } else if (subtotalFils < (disc.minOrderFils || 0)) {
-          couponMessage = `Minimum order of AED ${((disc.minOrderFils || 0) / 100).toFixed(2)} required.`;
+          couponMessage = `Minimum order of ${formatAEDFull(disc.minOrderFils || 0)} required.`;
         } else {
           if (disc.type === 'percent') {
             discountFils = Math.round((subtotalFils * Math.min(100, disc.value)) / 100);

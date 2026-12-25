@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Loader2, PackageSearch, X } from 'lucide-react';
-import { apiFetch, isStaticMode } from '../lib/api';
+import { apiFetch } from '../lib/api';
 import { formatAEDFull, type OrderItem, type OrderStatus } from '../shared/types';
 
 interface TrackedOrder {

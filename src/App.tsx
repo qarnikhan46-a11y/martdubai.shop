@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   Flame,
+  Globe,
   LayoutGrid,
   Loader2,
   Mail,
@@ -45,6 +46,8 @@ import {
 import {
   formatAED,
   formatAEDFull,
+  getActiveCurrencyLabel,
+  setActiveCurrency,
   type Banner,
   type BundleOffer,
   type CartItem,
@@ -55,6 +58,14 @@ import {
   type ProductVariant,
   type StoreSettings,
 } from './shared/types';
+import { CURRENCY_CACHE_KEY, getCurrencyByCode } from './shared/currencies';
+import {
+  getLanguageOption,
+  LANG_CACHE_KEY,
+  STORE_LANGUAGES,
+  translate,
+  type StoreLanguage,
+} from './shared/i18n';
 import { getThemeById, THEME_CACHE_KEY } from './shared/themes';
 import { HeroSlider } from './components/HeroSlider';
 import { OrderTrackingModal } from './components/OrderTrackingModal';
@@ -125,6 +136,16 @@ export default function App() {
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [categoriesDropdownOpen, setCategoriesDropdownOpen] = useState(false);
   const [mobileCategoriesOpen, setMobileCategoriesOpen] = useState(false);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [lang, setLang] = useState<StoreLanguage>(() => {
+    try {
+      const saved = localStorage.getItem(LANG_CACHE_KEY);
+      if (saved) return getLanguageOption(saved).code;
+    } catch {
+      // ignore storage errors
+    }
+    return 'en';
+  });
   const [lastOrderBanner, setLastOrderBanner] = useState<Order | null>(null);
   const [mobileCatalogMode, setMobileCatalogMode] = useState<'swipe' | 'grid'>('swipe');
   const [cartToast, setCartToast] = useState<{ title: string; count: number } | null>(null);
@@ -133,6 +154,30 @@ export default function App() {
   const feedbackTimerRef = useRef<number | null>(null);
   const catMenuRef = useRef<HTMLDivElement | null>(null);
   const mobileCatMenuRef = useRef<HTMLDivElement | null>(null);
+  const langMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const t = useCallback((key: string) => translate(lang, key), [lang]);
+
+  useEffect(() => {
+    const meta = getLanguageOption(lang);
+    document.documentElement.lang = meta.code;
+    document.documentElement.dir = meta.dir;
+    try {
+      localStorage.setItem(LANG_CACHE_KEY, meta.code);
+    } catch {
+      // ignore storage errors
+    }
+  }, [lang]);
+
+  useEffect(() => {
+    const onLangOutside = (e: MouseEvent) => {
+      if (langMenuRef.current && !langMenuRef.current.contains(e.target as Node)) {
+        setLangMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onLangOutside);
+    return () => document.removeEventListener('mousedown', onLangOutside);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -213,6 +258,14 @@ export default function App() {
         throw new StaticHostError('Invalid storefront response from server.');
       }
       setStaticMode(false);
+      const currMeta = getCurrencyByCode(res.settings.currency);
+      const currLabel = res.settings.currencyLabel || currMeta.label;
+      setActiveCurrency(currLabel, currMeta.decimals, currMeta.code);
+      try {
+        localStorage.setItem(CURRENCY_CACHE_KEY, JSON.stringify({ code: currMeta.code, label: currLabel, decimals: currMeta.decimals }));
+      } catch {
+        // Ignore storage errors
+      }
       setData(res);
       const nextTheme = getThemeById(res.settings.activeThemeId);
       document.documentElement.dataset.theme = nextTheme.id;
@@ -246,6 +299,11 @@ export default function App() {
       const cached = localStorage.getItem(THEME_CACHE_KEY);
       if (cached) {
         document.documentElement.dataset.theme = getThemeById(cached).id;
+      }
+      const cachedCurr = localStorage.getItem(CURRENCY_CACHE_KEY);
+      if (cachedCurr) {
+        const parsed = JSON.parse(cachedCurr) as { code?: string; label?: string; decimals?: number };
+        if (parsed.label) setActiveCurrency(parsed.label, parsed.decimals ?? 2, parsed.code);
       }
     } catch {
       // Ignore storage errors
@@ -725,12 +783,12 @@ export default function App() {
                 {justAdded ? (
                   <>
                     <Check className="h-3.5 w-3.5" />
-                    <span>Added</span>
+                    <span>{t('added')}</span>
                   </>
                 ) : (
                   <>
                     <ShoppingCart className="h-3.5 w-3.5" />
-                    <span>{inStock ? 'Add to Cart' : 'Sold Out'}</span>
+                    <span>{inStock ? t('addToCart') : t('outOfStock')}</span>
                   </>
                 )}
               </button>
@@ -771,6 +829,7 @@ export default function App() {
             key={id}
             products={heroProducts}
             settings={settings}
+            lang={lang}
             onViewProduct={(slug) => navigate('product', slug)}
             onQuickBuy={(prod, bundle, openCheckout) =>
               addSelectionToCart({ product: prod, bundle, openCheckout })
@@ -788,7 +847,7 @@ export default function App() {
                 </span>
                 <span className="text-[11px] font-bold leading-tight text-[#0F172A] sm:hidden">Free COD</span>
                 <span className="hidden text-xs font-semibold leading-none text-[#0F172A] sm:inline">
-                  {settings.codBadgeText} · AED 0 fee
+                  {settings.codBadgeText} · {formatAED(0)} fee
                 </span>
               </div>
               <div className="flex flex-col items-center justify-center gap-1 px-1 text-center sm:flex-row sm:gap-2.5">
@@ -948,11 +1007,11 @@ export default function App() {
                               >
                                 {justAdded ? (
                                   <>
-                                    <Check className="h-3.5 w-3.5" /> Added
+                                    <Check className="h-3.5 w-3.5" /> {t('added')}
                                   </>
                                 ) : (
                                   <>
-                                    <ShoppingCart className="h-3.5 w-3.5" /> Add to Cart
+                                    <ShoppingCart className="h-3.5 w-3.5" /> {t('addToCart')}
                                   </>
                                 )}
                               </button>
@@ -1119,7 +1178,7 @@ export default function App() {
                   onClick={() => navigate('products', { category: 'all' })}
                   className="btn-3d-soft inline-flex h-9 shrink-0 items-center gap-1 rounded-xl px-3.5 text-[11px] font-bold sm:h-10 sm:px-4 sm:text-xs"
                 >
-                  View All ({products.length})
+                  {t('viewAll')} ({products.length})
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
@@ -1128,7 +1187,7 @@ export default function App() {
             {useMobileCarousel ? (
               <>
                 <div className="mt-3 flex justify-end sm:hidden">
-                  <span className="text-[11px] font-semibold text-[#64748B]">Swipe products →</span>
+                  <span className="text-[11px] font-semibold text-[#64748B]">{t('swipeProducts')}</span>
                 </div>
                 <div className={`no-scrollbar -mx-4 mt-2 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${gridDesktopCols}`}>
                   {previewProducts.map((product) => renderProductCard(product, undefined, true))}
@@ -1147,7 +1206,7 @@ export default function App() {
                   onClick={() => navigate('products', { category: 'all' })}
                   className="btn-3d inline-flex h-11 items-center gap-2 rounded-xl px-7 text-xs font-bold sm:text-sm"
                 >
-                  Browse All Products &amp; Price Filters
+                  {t('browseAllWithFilters')}
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
@@ -1165,13 +1224,13 @@ export default function App() {
                 <div>
                   <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] sm:text-xs">
                     <TrendingUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                    Customer Favourites
+                    {t('customerFavourites')}
                   </div>
                   <h2 className="mt-0.5 font-display text-2xl font-extrabold text-[#0F172A] sm:mt-1 sm:text-3xl">
-                    Best-Selling Products
+                    {t('bestSellers')}
                   </h2>
                 </div>
-                <span className="shrink-0 text-[11px] font-semibold text-[#64748B] sm:hidden">Swipe →</span>
+                <span className="shrink-0 text-[11px] font-semibold text-[#64748B] sm:hidden">{t('swipe')}</span>
               </div>
               <div className={`no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${gridDesktopCols}`}>
                 {bestSellers.map((p) => renderProductCard(p, 'BEST SELLER', true))}
@@ -1188,13 +1247,13 @@ export default function App() {
               <div>
                 <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] sm:text-xs">
                   <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                  Just Added
+                  {t('justAdded')}
                 </div>
                 <h2 className="mt-0.5 font-display text-2xl font-extrabold text-[#0F172A] sm:mt-1 sm:text-3xl">
-                  New Arrivals
+                  {t('newArrivals')}
                 </h2>
               </div>
-              <span className="shrink-0 text-[11px] font-semibold text-[#64748B] sm:hidden">Swipe →</span>
+              <span className="shrink-0 text-[11px] font-semibold text-[#64748B] sm:hidden">{t('swipe')}</span>
             </div>
             <div className={`no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${gridDesktopCols}`}>
               {newArrivals.map((p) => renderProductCard(p, 'NEW', true))}
@@ -1222,7 +1281,7 @@ export default function App() {
               </div>
               <div className="grid grid-cols-2 gap-3 sm:gap-3.5 md:col-span-5">
                 {[
-                  { label: 'COD Fee', value: 'AED 0' },
+                  { label: 'COD Fee', value: formatAED(0) },
                   { label: 'Delivery', value: settings.shippingFeeFils === 0 ? 'FREE' : formatAED(settings.shippingFeeFils) },
                   { label: 'Coverage', value: '7 Emirates' },
                   { label: 'Checkout', value: '20 Sec' },
@@ -1318,7 +1377,7 @@ export default function App() {
                 view === 'home' ? 'font-bold text-[#1D4ED8]' : 'text-[#334155]'
               }`}
             >
-              Home
+              {t('home')}
             </button>
             <button
               type="button"
@@ -1327,7 +1386,7 @@ export default function App() {
                 view === 'products' && selectedCategory === 'all' ? 'font-bold text-[#1D4ED8]' : 'text-[#334155]'
               }`}
             >
-              All Products
+              {t('allProducts')}
             </button>
 
             {/* All Categories live dropdown */}
@@ -1347,7 +1406,7 @@ export default function App() {
                       : 'text-[#334155]'
                   }`}
                 >
-                  All Categories
+                  {t('allCategories')}
                 </button>
                 <button
                   type="button"
@@ -1408,7 +1467,7 @@ export default function App() {
               onClick={() => setTrackingOpen(true)}
               className="whitespace-nowrap text-xs font-semibold text-[#334155] transition hover:text-[#1D4ED8] lg:text-sm"
             >
-              Track Order
+              {t('trackOrder')}
             </button>
 
             <div className="relative w-full max-w-[175px] lg:max-w-[235px]">
@@ -1428,24 +1487,61 @@ export default function App() {
                     navigate('products', { category: selectedCategory });
                   }
                 }}
-                placeholder="Search products..."
+                placeholder={t('searchPlaceholder')}
                 className="h-9 w-full rounded-xl border border-slate-200 bg-[#F1F5F9] pl-9 pr-3 text-xs font-medium text-[#0F172A] outline-none transition placeholder:text-[#64748B] focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/15"
               />
             </div>
           </div>
 
-          {/* Cart Button ONLY (no Admin button in header!) */}
-          <button
-            type="button"
-            onClick={() => setCheckoutOpen(true)}
-            className="btn-3d inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-bold sm:h-10 sm:gap-2 sm:px-4 sm:text-sm"
-          >
-            <ShoppingBag className="h-4 w-4" />
-            <span className="hidden sm:inline">Cart</span>
-            <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-md bg-white/20 px-1.5 text-[11px] font-bold text-white tabular-nums">
-              {cartCount}
-            </span>
-          </button>
+          <div className="flex shrink-0 items-center gap-2">
+            {/* Multi-Language Switcher (EN / AR RTL / UR RTL / HI / FR / ES) */}
+            <div ref={langMenuRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setLangMenuOpen((v) => !v)}
+                aria-label="Change language"
+                aria-expanded={langMenuOpen}
+                className="btn-3d-soft inline-flex h-9 shrink-0 items-center gap-1 rounded-xl px-2.5 text-xs font-bold sm:h-10 sm:px-3"
+              >
+                <Globe className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                <span className="uppercase">{lang}</span>
+                <ChevronDown className={`h-3 w-3 transition-transform ${langMenuOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {langMenuOpen && (
+                <div className="panel-3d absolute end-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-2xl p-1 text-[#0F172A] shadow-xl">
+                  {STORE_LANGUAGES.map((opt) => (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      onClick={() => {
+                        setLang(opt.code);
+                        setLangMenuOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-xs font-semibold transition hover:bg-blue-50 ${
+                        lang === opt.code ? 'bg-blue-50 font-bold text-[#1D4ED8]' : 'text-[#0F172A]'
+                      }`}
+                    >
+                      <span>{opt.nativeLabel}</span>
+                      <span className="text-[10px] uppercase text-[#64748B]">{opt.code}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Cart Button ONLY (no Admin button in header!) */}
+            <button
+              type="button"
+              onClick={() => setCheckoutOpen(true)}
+              className="btn-3d inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-bold sm:h-10 sm:gap-2 sm:px-4 sm:text-sm"
+            >
+              <ShoppingBag className="h-4 w-4" />
+              <span className="hidden sm:inline">{t('cart')}</span>
+              <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-md bg-white/20 px-1.5 text-[11px] font-bold text-white tabular-nums">
+                {cartCount}
+              </span>
+            </button>
+          </div>
         </div>
 
         {/* Mobile Search Bar + Quick Nav Links with tap-to-open Categories dropdown */}
@@ -1467,7 +1563,7 @@ export default function App() {
                   navigate('products', { category: selectedCategory });
                 }
               }}
-              placeholder="Search products, deals, categories..."
+              placeholder={t('searchPlaceholder')}
               className="h-9 w-full rounded-xl border border-slate-200 bg-[#F1F5F9] pl-9 pr-3 text-xs font-medium text-[#0F172A] outline-none placeholder:text-[#64748B] focus:border-[#1D4ED8] focus:bg-white"
             />
           </div>
@@ -1477,7 +1573,7 @@ export default function App() {
               onClick={() => navigate('home')}
               className={`shrink-0 whitespace-nowrap hover:text-[#1D4ED8] ${view === 'home' ? 'font-bold text-[#1D4ED8]' : ''}`}
             >
-              Home
+              {t('home')}
             </button>
             <button
               type="button"
@@ -1486,7 +1582,7 @@ export default function App() {
                 view === 'products' && selectedCategory === 'all' ? 'font-bold text-[#1D4ED8]' : ''
               }`}
             >
-              All Products
+              {t('allProducts')}
             </button>
             <button
               type="button"
@@ -1498,7 +1594,7 @@ export default function App() {
                   : ''
               }`}
             >
-              <span>All Categories</span>
+              <span>{t('allCategories')}</span>
               <ChevronDown className={`h-3 w-3 transition-transform ${mobileCategoriesOpen ? 'rotate-180' : ''}`} />
             </button>
             <button
@@ -1506,7 +1602,7 @@ export default function App() {
               onClick={() => setTrackingOpen(true)}
               className="shrink-0 whitespace-nowrap hover:text-[#1D4ED8]"
             >
-              Track Order
+              {t('trackOrder')}
             </button>
           </nav>
 
@@ -1650,12 +1746,12 @@ export default function App() {
                 {/* Price Range Inputs */}
                 <div className="lg:col-span-5">
                   <label className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-[#475569]">
-                    Price Range (AED)
+                    {t('priceRange')} ({getActiveCurrencyLabel()})
                   </label>
                   <div className="flex items-center gap-2">
                     <div className="relative flex-1">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#64748B]">
-                        AED
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-[#64748B]">
+                        {getActiveCurrencyLabel()}
                       </span>
                       <input
                         type="number"
@@ -1664,15 +1760,15 @@ export default function App() {
                         inputMode="decimal"
                         value={minPriceInput}
                         onChange={(e) => setMinPriceInput(e.target.value)}
-                        placeholder="Min (e.g. 50)"
-                        aria-label="Minimum price in AED"
-                        className="h-10 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-2.5 text-xs font-bold text-[#0F172A] outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                        placeholder={t('min')}
+                        aria-label={`Minimum price in ${getActiveCurrencyLabel()}`}
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-12 pr-2.5 text-xs font-bold text-[#0F172A] outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
                       />
                     </div>
                     <span className="text-sm font-bold text-[#94A3B8]">–</span>
                     <div className="relative flex-1">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-[#64748B]">
-                        AED
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-[#64748B]">
+                        {getActiveCurrencyLabel()}
                       </span>
                       <input
                         type="number"
@@ -1681,9 +1777,9 @@ export default function App() {
                         inputMode="decimal"
                         value={maxPriceInput}
                         onChange={(e) => setMaxPriceInput(e.target.value)}
-                        placeholder="Max (e.g. 100)"
-                        aria-label="Maximum price in AED"
-                        className="h-10 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-11 pr-2.5 text-xs font-bold text-[#0F172A] outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                        placeholder={t('max')}
+                        aria-label={`Maximum price in ${getActiveCurrencyLabel()}`}
+                        className="h-10 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-12 pr-2.5 text-xs font-bold text-[#0F172A] outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
                       />
                     </div>
                   </div>
@@ -1754,10 +1850,10 @@ export default function App() {
                 </span>
                 {[
                   { label: 'All Prices', min: '', max: '' },
-                  { label: 'Under AED 50', min: '', max: '50' },
-                  { label: 'AED 50 – 100', min: '50', max: '100' },
-                  { label: 'AED 100 – 200', min: '100', max: '200' },
-                  { label: 'AED 200+', min: '200', max: '' },
+                  { label: `Under ${getActiveCurrencyLabel()} 50`, min: '', max: '50' },
+                  { label: `${getActiveCurrencyLabel()} 50 – 100`, min: '50', max: '100' },
+                  { label: `${getActiveCurrencyLabel()} 100 – 200`, min: '100', max: '200' },
+                  { label: `${getActiveCurrencyLabel()} 200+`, min: '200', max: '' },
                 ].map((preset) => {
                   const active = minPriceInput === preset.min && maxPriceInput === preset.max;
                   return (
@@ -1792,7 +1888,7 @@ export default function App() {
                   No products found in this selection.
                 </p>
                 <p className="mt-1 text-xs text-[#64748B]">
-                  Try adjusting the AED price range, category, or search keywords.
+                  Try adjusting the price range, category, or search keywords.
                 </p>
                 <button
                   type="button"
@@ -1955,7 +2051,7 @@ export default function App() {
               onClick={() => navigate('admin')}
               className="rounded px-2 py-1 text-[11px] font-semibold text-slate-500 transition hover:text-blue-300"
             >
-              Admin
+              {t('admin')}
             </button>
           </div>
         </div>

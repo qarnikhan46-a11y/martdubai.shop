@@ -1,5 +1,5 @@
 import { isValidPixelId, type PixelPlatform } from '../shared/pixels';
-import type { PixelSettings } from '../shared/types';
+import { getActiveCurrencyCode, type PixelSettings } from '../shared/types';
 
 declare global {
   interface Window {
@@ -246,28 +246,28 @@ export function trackPixelViewContent(params: { id: number; title: string; price
       content_ids: [String(params.id)],
       content_name: params.title,
       content_type: 'product',
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.priceAed,
     });
     window.ttq?.track?.('ViewContent', {
       content_id: String(params.id),
       content_name: params.title,
       content_type: 'product',
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.priceAed,
     });
     window.gtag?.('event', 'view_item', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.priceAed,
       items: [{ item_id: String(params.id), item_name: params.title, price: params.priceAed }],
     });
     window.snaptr?.('track', 'VIEW_CONTENT', {
       item_ids: [String(params.id)],
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       price: params.priceAed,
     });
     window.pintrk?.('track', 'viewcategory', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.priceAed,
       line_items: [{ product_id: String(params.id), product_name: params.title, product_price: params.priceAed }],
     });
@@ -288,7 +288,7 @@ export function trackPixelAddToCart(params: {
       content_ids: [String(params.id)],
       content_name: params.title,
       content_type: 'product',
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.priceAed,
       num_items: params.quantity,
     });
@@ -296,12 +296,12 @@ export function trackPixelAddToCart(params: {
       content_id: String(params.id),
       content_name: params.title,
       content_type: 'product',
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.priceAed,
       quantity: params.quantity,
     });
     window.gtag?.('event', 'add_to_cart', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.priceAed,
       items: [
         {
@@ -314,12 +314,12 @@ export function trackPixelAddToCart(params: {
     });
     window.snaptr?.('track', 'ADD_CART', {
       item_ids: [String(params.id)],
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       price: params.priceAed,
       number_items: params.quantity,
     });
     window.pintrk?.('track', 'addtocart', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.priceAed,
       order_quantity: params.quantity,
       line_items: [
@@ -340,21 +340,21 @@ export function trackPixelInitiateCheckout(params: { valueAed: number; itemCount
   if (typeof window === 'undefined' || initializedIds.size === 0) return;
   try {
     window.fbq?.('track', 'InitiateCheckout', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.valueAed,
       num_items: params.itemCount,
     });
     window.ttq?.track?.('InitiateCheckout', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.valueAed,
       quantity: params.itemCount,
     });
     window.gtag?.('event', 'begin_checkout', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.valueAed,
     });
     window.snaptr?.('track', 'START_CHECKOUT', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       price: params.valueAed,
       number_items: params.itemCount,
     });
@@ -371,31 +371,31 @@ export function trackPixelPurchase(params: {
   if (typeof window === 'undefined' || initializedIds.size === 0) return;
   try {
     window.fbq?.('track', 'Purchase', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.valueAed,
       order_id: params.orderNumber,
       num_items: params.itemCount,
     });
     window.ttq?.track?.('CompletePayment', {
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.valueAed,
       order_id: params.orderNumber,
       quantity: params.itemCount,
     });
     window.gtag?.('event', 'purchase', {
       transaction_id: params.orderNumber,
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.valueAed,
     });
     window.snaptr?.('track', 'PURCHASE', {
       transaction_id: params.orderNumber,
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       price: params.valueAed,
       number_items: params.itemCount,
     });
     window.pintrk?.('track', 'checkout', {
       order_id: params.orderNumber,
-      currency: 'AED',
+      currency: getActiveCurrencyCode(),
       value: params.valueAed,
       order_quantity: params.itemCount,
     });
@@ -403,7 +403,7 @@ export function trackPixelPurchase(params: {
       event: 'purchase',
       ecommerce: {
         transaction_id: params.orderNumber,
-        currency: 'AED',
+        currency: getActiveCurrencyCode(),
         value: params.valueAed,
       },
     });

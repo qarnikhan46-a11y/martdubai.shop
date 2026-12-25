@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiFetch, getVisitorSessionId, isStaticMode } from '../lib/api';
 import {
+  formatAED,
   formatAEDFull,
   type CartItem,
   type Order,
@@ -251,7 +252,7 @@ export function QuickCheckoutModal({
             </h2>
             {!confirmedOrder && (
               <p className="mt-0.5 text-xs font-medium text-blue-200/90">
-                FREE Cash on Delivery · AED 0 Fee · All 7 UAE Emirates
+                FREE Cash on Delivery · {formatAED(0)} Fee · All 7 UAE Emirates
               </p>
             )}
           </div>
@@ -532,7 +533,7 @@ export function QuickCheckoutModal({
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-200/70 bg-emerald-50 px-3.5 py-2.5 text-xs font-bold text-emerald-800">
                 <span className="inline-flex items-center gap-1.5">
                   <ShieldCheck className="h-4 w-4 text-[#059669]" />
-                  FREE Cash on Delivery (AED 0 fee)
+                  FREE Cash on Delivery ({formatAED(0)} fee)
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <Truck className="h-4 w-4 text-[#059669]" />
@@ -561,12 +562,12 @@ export function QuickCheckoutModal({
                 <div className="flex justify-between text-[#475569]">
                   <span>Delivery</span>
                   <span className="font-bold text-[#059669]">
-                    {displayShipping === 0 ? 'FREE (AED 0.00)' : formatAEDFull(displayShipping)}
+                    {displayShipping === 0 ? `FREE (${formatAEDFull(0)})` : formatAEDFull(displayShipping)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[#475569]">
                   <span>Cash on Delivery Fee</span>
-                  <span className="font-bold text-[#059669]">FREE (AED 0.00)</span>
+                  <span className="font-bold text-[#059669]">FREE ({formatAEDFull(0)})</span>
                 </div>
                 <div className="flex justify-between border-t border-slate-200/80 pt-2 text-base font-extrabold text-[#0F172A]">
                   <span>Final Total</span>

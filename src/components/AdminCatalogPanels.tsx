@@ -12,8 +12,10 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, buildWhatsAppUrl, uploadImageFile } from '../lib/api';
+import { getCurrencyByCode, GLOBAL_CURRENCIES } from '../shared/currencies';
 import {
   formatAEDFull,
+  setActiveCurrency,
   type Banner,
   type BundleOffer,
   type Category,
@@ -2125,12 +2127,17 @@ export function AdminSettingsPanel({
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const selectedCurr = getCurrencyByCode(form.currency);
+      const labelToUse = (form.currencyLabel || selectedCurr.label).trim() || selectedCurr.code;
       const payload = {
         ...form,
+        currency: selectedCurr.code,
+        currencyLabel: labelToUse,
         shippingFeeFils: Math.max(0, Math.round((Number(shippingAed) || 0) * 100)),
       };
       await apiFetch('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) }, token);
-      notify(mode === 'whatsapp' ? 'WhatsApp settings saved.' : 'General settings saved.');
+      setActiveCurrency(labelToUse, selectedCurr.decimals, selectedCurr.code);
+      notify(mode === 'whatsapp' ? 'WhatsApp settings saved.' : `Settings saved! Active currency: ${selectedCurr.code}`);
       await onChanged();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Save failed', true);
@@ -2212,13 +2219,71 @@ export function AdminSettingsPanel({
   return (
     <div className="grid max-w-4xl grid-cols-1 gap-5 md:grid-cols-2">
       <form onSubmit={save} className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-sm">
-        <h2 className="text-lg font-bold text-slate-900">UAE Market &amp; Shipping</h2>
+        <h2 className="text-lg font-bold text-slate-900">Store Currency &amp; Shipping</h2>
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">Currency</label>
-          <input disabled value="AED (United Arab Emirates Dirham)" className="h-10 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-slate-600" />
+          <label className="mb-1 block text-xs font-semibold text-slate-600">
+            Country &amp; Currency ({GLOBAL_CURRENCIES.length} Countries Available)
+          </label>
+          <select
+            value={form.currency || 'AED'}
+            onChange={(e) => {
+              const opt = getCurrencyByCode(e.target.value);
+              setForm({
+                ...form,
+                currency: opt.code,
+                currencyLabel: opt.label,
+              });
+            }}
+            className="h-10 w-full rounded-lg border border-slate-300 bg-white px-3 font-medium text-slate-900"
+          >
+            {GLOBAL_CURRENCIES.map((c) => (
+              <option key={c.code} value={c.code}>
+                {c.country} — {c.code} ({c.symbol})
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-[11px] text-slate-500">
+            Selected label: <strong>{form.currencyLabel || form.currency || 'AED'}</strong> — Save karne ke baad poori website par yahi currency show hogi.
+          </p>
         </div>
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">Shipping Charge (AED, default 0 for FREE)</label>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Currency Display Style</label>
+          <div className="flex gap-2">
+            {(() => {
+              const cur = getCurrencyByCode(form.currency);
+              return (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, currencyLabel: cur.code })}
+                    className={`h-9 flex-1 rounded-lg border text-xs font-bold transition ${
+                      (form.currencyLabel || cur.code) === cur.code
+                        ? 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    Code ({cur.code} 99)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setForm({ ...form, currencyLabel: cur.symbol })}
+                    className={`h-9 flex-1 rounded-lg border text-xs font-bold transition ${
+                      form.currencyLabel === cur.symbol && cur.symbol !== cur.code
+                        ? 'border-[#1D4ED8] bg-blue-50 text-[#1D4ED8]'
+                        : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    Symbol ({cur.symbol} 99)
+                  </button>
+                </>
+              );
+            })()}
+          </div>
+        </div>
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">
+            Shipping Charge ({form.currencyLabel || form.currency || 'AED'}, default 0 for FREE)
+          </label>
           <input
             type="number"
             min="0"

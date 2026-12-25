@@ -50,9 +50,12 @@ import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { apiFetch, getAnalyticsLabel } from '../lib/api';
 import { auth, db, googleProvider } from '../lib/firebase';
 import { seedInitialStoreToFirebase } from '../lib/firebaseStore';
+import { getCurrencyByCode } from '../shared/currencies';
 import {
   formatAEDFull,
+  getActiveCurrencyLabel,
   ORDER_STATUSES,
+  setActiveCurrency,
   type AnalyticsSummary,
   type Banner,
   type BundleOffer,
@@ -202,7 +205,8 @@ export function AdminDashboard({
           return;
         }
         if (!user.emailVerified) {
-          setAuthError('Your email is not verified yet. Please open the verification link sent to your inbox, then sign in again.');
+          await sendEmailVerification(user).catch(() => {});
+          setAuthError('Your email is not verified yet. A verification link has been sent to your inbox — please click it, then sign in again.');
           setToken(null);
           setAdmin(null);
           await signOut(auth).catch(() => {});
@@ -274,6 +278,8 @@ export function AdminDashboard({
       setBundles(bRes.bundles);
       setDealSections(dsRes.dealSections);
       setSettings(sRes.settings);
+      const currMeta = getCurrencyByCode(sRes.settings.currency);
+      setActiveCurrency(sRes.settings.currencyLabel || currMeta.label, currMeta.decimals, currMeta.code);
       setBanners(sRes.banners);
       setAnalytics(aRes.analytics);
       setVisitors(vRes.visitors);
@@ -326,10 +332,7 @@ export function AdminDashboard({
     setAuthBusy(true);
     setAuthError(null);
     try {
-      const cred = await signInWithEmailAndPassword(auth, email, password);
-      if (!cred.user.emailVerified) {
-        await sendEmailVerification(cred.user).catch(() => {});
-      }
+      await signInWithEmailAndPassword(auth, email, password);
       setLoginPassword('');
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
@@ -376,7 +379,7 @@ export function AdminDashboard({
   const handleExportCsv = async () => {
     try {
       const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-      const header = ['Order Number', 'Date', 'Customer', 'Phone', 'Address', 'Status', 'Total AED', 'Coupon', 'Items'].join(',');
+      const header = ['Order Number', 'Date', 'Customer', 'Phone', 'Address', 'Status', `Total (${getActiveCurrencyLabel()})`, 'Coupon', 'Items'].join(',');
       const rows = orders.map((o) =>
         [
           o.orderNumber,
@@ -747,7 +750,7 @@ export function AdminDashboard({
 
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 lg:col-span-8">
-                  <h3 className="mb-4 text-sm font-bold text-slate-900">Revenue Over Time (AED)</h3>
+                  <h3 className="mb-4 text-sm font-bold text-slate-900">Revenue Over Time ({getActiveCurrencyLabel()})</h3>
                   {revenueChartData.length === 0 ? (
                     <div className="flex h-60 items-center justify-center text-sm text-slate-400">
                       No orders recorded in this period yet. Real sales appear here automatically.
@@ -856,7 +859,7 @@ export function AdminDashboard({
                       <th className="px-4 py-3">Order</th>
                       <th className="px-4 py-3">Customer</th>
                       <th className="px-4 py-3">Date</th>
-                      <th className="px-4 py-3">Total (AED)</th>
+                      <th className="px-4 py-3">Total ({getActiveCurrencyLabel()})</th>
                       <th className="px-4 py-3">Status</th>
                       <th className="px-4 py-3 text-right">View</th>
                     </tr>
@@ -958,7 +961,7 @@ export function AdminDashboard({
                             </div>
                           )}
                           <div className="flex justify-between border-t border-slate-200 pt-2 font-bold">
-                            <span>Total (AED)</span>
+                            <span>Total ({getActiveCurrencyLabel()})</span>
                             <span className="tabular-nums">{formatAEDFull(selectedOrder.totalFils)}</span>
                           </div>
                         </div>
@@ -1255,7 +1258,7 @@ export function AdminDashboard({
             <div className="space-y-5">
               <div>
                 <h2 className="text-xl font-bold text-slate-900">Live Visitors</h2>
-                <p className="text-sm text-slate-500">First-party real-time activity updated automatically over Server-Sent Events.</p>
+                <p className="text-sm text-slate-500">First-party real-time activity updated automatically via live Firestore sync.</p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="rounded-xl border border-slate-200 bg-white p-5">

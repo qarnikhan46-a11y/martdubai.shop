@@ -206,7 +206,7 @@ export interface StoreSettings {
   contactAddress: string;
   footerAbout: string;
   footerCopyright: string;
-  currency: 'AED';
+  currency: string;
   currencyLabel: string;
   shippingFeeFils: number;
   freeDeliveryLabel: string;
@@ -348,12 +348,36 @@ export interface LiveVisitorsSnapshot {
   updatedAt: string;
 }
 
+let _activeCurrencyCode = 'AED';
+let _activeCurrencyLabel = 'AED';
+let _activeCurrencyDecimals = 2;
+
+export function setActiveCurrency(label: string, decimals = 2, code?: string): void {
+  const clean = String(label || 'AED').trim();
+  if (clean) _activeCurrencyLabel = clean;
+  if (code && /^[A-Z]{3}$/i.test(code.trim())) {
+    _activeCurrencyCode = code.trim().toUpperCase();
+  } else if (/^[A-Z]{3}$/i.test(clean)) {
+    _activeCurrencyCode = clean.toUpperCase();
+  }
+  _activeCurrencyDecimals = Number.isFinite(decimals) && decimals >= 0 && decimals <= 3 ? decimals : 2;
+}
+
+export function getActiveCurrencyCode(): string {
+  return _activeCurrencyCode;
+}
+
+export function getActiveCurrencyLabel(): string {
+  return _activeCurrencyLabel;
+}
+
 export function formatAED(fils: number): string {
   const val = (Number(fils) || 0) / 100;
-  return `AED ${val.toFixed(2).replace(/\.00$/, '')}`;
+  const fixed = val.toFixed(_activeCurrencyDecimals);
+  return `${_activeCurrencyLabel} ${fixed.replace(/\.00$/, '')}`;
 }
 
 export function formatAEDFull(fils: number): string {
   const val = (Number(fils) || 0) / 100;
-  return `AED ${val.toFixed(2)}`;
+  return `${_activeCurrencyLabel} ${val.toFixed(_activeCurrencyDecimals)}`;
 }

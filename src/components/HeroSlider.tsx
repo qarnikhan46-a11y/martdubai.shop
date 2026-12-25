@@ -7,6 +7,7 @@ import {
   Truck,
   Zap,
 } from 'lucide-react';
+import { translate, type StoreLanguage } from '../shared/i18n';
 import { getThemeById } from '../shared/themes';
 import {
   formatAED,
@@ -19,11 +20,13 @@ import {
 interface HeroSliderProps {
   products: Product[];
   settings: StoreSettings;
+  lang?: StoreLanguage;
   onViewProduct: (slug: string) => void;
   onQuickBuy: (product: Product, bundle: BundleOffer | null, openCheckout: boolean) => void;
 }
 
-export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: HeroSliderProps) {
+export function HeroSlider({ products, settings, lang = 'en', onViewProduct, onQuickBuy }: HeroSliderProps) {
+  const t = (key: string) => translate(lang, key);
   // Strictly render ONLY the products selected by the store owner for the Hero Banner (supports any count: 1, 5, 8, 10, 12+)
   const slides = products;
   const [activeIdx, setActiveIdx] = useState(0);
@@ -111,10 +114,11 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
       {/* Subtle architectural perspective grid floor */}
       <div aria-hidden="true" className="hero-grid-floor pointer-events-none absolute inset-0 opacity-75" />
 
-      {/* Decorative soft ambient 3D light sphere */}
+      {/* Decorative soft ambient 3D light sphere (theme-aware) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-blue-400/20 blur-3xl sm:h-96 sm:w-96"
+        style={{ backgroundColor: 'rgba(var(--stage-glow-rgb), 0.22)' }}
+        className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full blur-3xl sm:h-96 sm:w-96"
       />
 
       <div className="relative z-10 mx-auto max-w-6xl px-4 pb-4 pt-5 sm:px-6 sm:pb-6 sm:pt-7 lg:py-8">
@@ -164,7 +168,7 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
               }`}
             >
               <span className="truncate uppercase tracking-[0.12em]">
-                {product.categoryName || 'Featured Pick'}
+                {product.categoryName || t('featuredPick')}
               </span>
               <span className="text-white/30">·</span>
               <span className="tabular-nums text-white/80">
@@ -172,7 +176,7 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
               </span>
               {onSale && (
                 <span className="rounded-md bg-[#E11D48] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow-sm sm:text-[10px]">
-                  {discountPct >= 5 ? `-${discountPct}%` : 'Sale'}
+                  {discountPct >= 5 ? `-${discountPct}%` : t('sale')}
                 </span>
               )}
             </div>
@@ -184,8 +188,8 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
                 isCentered
                   ? 'text-center text-[1.4rem] sm:text-[2.3rem] lg:text-[2.75rem]'
                   : isEditorial
-                    ? 'text-left text-[1.35rem] sm:text-[2.35rem] lg:text-[2.95rem]'
-                    : 'text-left text-[1.28rem] sm:text-[2.15rem] lg:text-[2.65rem]'
+                    ? 'text-start text-[1.35rem] sm:text-[2.35rem] lg:text-[2.95rem]'
+                    : 'text-start text-[1.28rem] sm:text-[2.15rem] lg:text-[2.65rem]'
               }`}
               style={{ textWrap: 'balance' }}
             >
@@ -216,7 +220,7 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
               )}
               {popularBundle && popularBundle.savingsFils > 0 && (
                 <span className="hidden rounded-md bg-emerald-500/20 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/30 sm:inline">
-                  Save {formatAED(popularBundle.savingsFils)} on {popularBundle.quantity}
+                  {t('save')} {formatAED(popularBundle.savingsFils)} / {popularBundle.quantity}
                 </span>
               )}
             </div>
@@ -234,7 +238,7 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
                 className="btn-3d inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-3.5 text-[11px] font-bold disabled:opacity-45 sm:h-11 sm:px-5 sm:text-sm"
               >
                 <ShoppingCart className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                <span>Add to Cart</span>
+                <span>{t('addToCart')}</span>
               </button>
               <button
                 type="button"
@@ -243,7 +247,7 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
                 className="btn-3d-glass inline-flex h-9 items-center justify-center gap-1.5 rounded-xl px-3 text-[11px] font-bold disabled:opacity-45 sm:h-11 sm:px-4 sm:text-sm"
               >
                 <Zap className="h-3.5 w-3.5 text-blue-300 sm:h-4 sm:w-4" />
-                <span>Buy Now</span>
+                <span>{t('buyNow')}</span>
               </button>
             </div>
 
@@ -261,7 +265,7 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
                 <Truck className="h-4 w-4 text-blue-300" />
                 {settings.shippingFeeFils === 0
                   ? settings.freeDeliveryLabel
-                  : `Delivery ${formatAED(settings.shippingFeeFils)}`}
+                  : `${t('delivery')} ${formatAED(settings.shippingFeeFils)}`}
               </span>
             </div>
           </div>
@@ -327,9 +331,9 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
           <div className="mt-4 rounded-2xl border border-white/12 bg-white/[0.06] p-2.5 backdrop-blur-md sm:mt-6 sm:p-3">
             <div className="mb-2 flex items-center justify-between px-1 text-[10px] font-semibold tracking-wide text-slate-300 sm:text-xs">
               <span>
-                Featured Showcase ({currentIdx + 1} / {slides.length})
+                {t('featuredPick')} ({currentIdx + 1} / {slides.length})
               </span>
-              <span className="text-blue-300">Swipe / Scroll →</span>
+              <span className="text-blue-200">{t('swipeProducts')}</span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -357,7 +361,7 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
                       aria-pressed={isActive}
                       aria-label={`Show ${p.title}`}
                       title={p.title}
-                      className={`flex w-[148px] shrink-0 items-center gap-2.5 rounded-xl border px-2 py-1.5 text-left transition-all duration-200 sm:w-[180px] sm:px-2.5 sm:py-2 ${
+                      className={`flex w-[148px] shrink-0 items-center gap-2.5 rounded-xl border px-2 py-1.5 text-start transition-all duration-200 sm:w-[180px] sm:px-2.5 sm:py-2 ${
                         isActive
                           ? 'border-blue-400/80 bg-white/18 shadow-[0_6px_18px_-8px_rgba(59,130,246,0.65),inset_0_1px_0_rgba(255,255,255,0.28)]'
                           : 'border-white/10 bg-white/[0.04] opacity-80 hover:border-white/25 hover:bg-white/10 hover:opacity-100'
