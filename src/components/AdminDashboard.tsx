@@ -22,6 +22,7 @@ import {
   Settings,
   ShoppingCart,
   SlidersHorizontal,
+  Sparkles,
   Tag,
   Trash2,
   Users,
@@ -68,6 +69,7 @@ import {
 import { AdminDealsPanel } from './AdminDealsPanel';
 import { AdminHeroBannerPanel } from './AdminHeroBannerPanel';
 import { AdminPixelsPanel } from './AdminPixelsPanel';
+import { AdminThemesPanel } from './AdminThemesPanel';
 import {
   AdminBundlesPanel,
   AdminCollectionsPanel,
@@ -89,6 +91,7 @@ type AdminTab =
   | 'deals'
   | 'analytics'
   | 'visitors'
+  | 'themes'
   | 'customization'
   | 'pixels'
   | 'whatsapp'
@@ -99,6 +102,7 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: any }> = [
   { id: 'orders', label: 'Orders', icon: ShoppingCart },
   { id: 'products', label: 'Products', icon: Package },
   { id: 'hero', label: 'Hero Banner', icon: SlidersHorizontal },
+  { id: 'themes', label: 'Design Studio', icon: Sparkles },
   { id: 'collections', label: 'Categories', icon: FolderOpen },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'discounts', label: 'Discounts', icon: Tag },
@@ -1319,6 +1323,17 @@ export function AdminDashboard({
           {/* HERO BANNER SLIDER */}
           {tab === 'hero' && settings && (
             <AdminHeroBannerPanel settings={settings} products={products} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 3D DESIGN STUDIO (10 LIVE THEMES) */}
+          {tab === 'themes' && settings && (
+            <AdminThemesPanel
+              settings={settings}
+              token={token}
+              onChanged={handleChanged}
+              onPreviewStore={onBackToStore}
+              notify={notify}
+            />
           )}
 
           {/* 10. STORE CUSTOMIZATION */}

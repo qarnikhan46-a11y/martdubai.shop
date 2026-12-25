@@ -55,6 +55,7 @@ import {
   type ProductVariant,
   type StoreSettings,
 } from './shared/types';
+import { getThemeById, THEME_CACHE_KEY } from './shared/themes';
 import { HeroSlider } from './components/HeroSlider';
 import { OrderTrackingModal } from './components/OrderTrackingModal';
 import { ProductDetailView } from './components/ProductDetailView';
@@ -213,6 +214,13 @@ export default function App() {
       }
       setStaticMode(false);
       setData(res);
+      const nextTheme = getThemeById(res.settings.activeThemeId);
+      document.documentElement.dataset.theme = nextTheme.id;
+      try {
+        localStorage.setItem(THEME_CACHE_KEY, nextTheme.id);
+      } catch {
+        // Ignore storage errors
+      }
       syncPixels(res.settings.pixels);
       setError(null);
       if (res.settings.websiteTitle && stripBase(window.location.pathname) === '/') {
@@ -234,6 +242,14 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    try {
+      const cached = localStorage.getItem(THEME_CACHE_KEY);
+      if (cached) {
+        document.documentElement.dataset.theme = getThemeById(cached).id;
+      }
+    } catch {
+      // Ignore storage errors
+    }
     loadStorefront();
   }, [loadStorefront]);
 
@@ -503,6 +519,13 @@ export default function App() {
   }
 
   const { settings, categories, banners, products, heroProducts = [], dealSections = [], bestSellerIds = [] } = data;
+  const activeTheme = getThemeById(settings.activeThemeId);
+  const gridDesktopCols =
+    activeTheme.gridDensity === 'compact'
+      ? 'lg:grid-cols-5'
+      : activeTheme.gridDensity === 'spacious' || activeTheme.gridDensity === 'showcase'
+        ? 'lg:grid-cols-3'
+        : 'lg:grid-cols-4';
 
   // Parse AED price range inputs to integer fils for exact comparison
   const minParsed = minPriceInput.trim() !== '' ? Number(minPriceInput) : NaN;
@@ -858,7 +881,7 @@ export default function App() {
                     <span className="shrink-0 text-[11px] font-semibold text-[#64748B] sm:hidden">Swipe →</span>
                   </div>
 
-                  <div className="no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
+                  <div className={`no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${gridDesktopCols}`}>
                     {sec.items.map((item) => {
                       const prod = products.find((p) => p.id === item.productId);
                       if (!prod) return null;
@@ -1107,12 +1130,12 @@ export default function App() {
                 <div className="mt-3 flex justify-end sm:hidden">
                   <span className="text-[11px] font-semibold text-[#64748B]">Swipe products →</span>
                 </div>
-                <div className="no-scrollbar -mx-4 mt-2 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
+                <div className={`no-scrollbar -mx-4 mt-2 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${gridDesktopCols}`}>
                   {previewProducts.map((product) => renderProductCard(product, undefined, true))}
                 </div>
               </>
             ) : (
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:gap-5 lg:grid-cols-4">
+              <div className={`mt-4 grid ${activeTheme.gridClass} sm:mt-6`}>
                 {previewProducts.map((product) => renderProductCard(product, undefined, false))}
               </div>
             )}
@@ -1150,7 +1173,7 @@ export default function App() {
                 </div>
                 <span className="shrink-0 text-[11px] font-semibold text-[#64748B] sm:hidden">Swipe →</span>
               </div>
-              <div className="no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
+              <div className={`no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${gridDesktopCols}`}>
                 {bestSellers.map((p) => renderProductCard(p, 'BEST SELLER', true))}
               </div>
             </div>
@@ -1173,7 +1196,7 @@ export default function App() {
               </div>
               <span className="shrink-0 text-[11px] font-semibold text-[#64748B] sm:hidden">Swipe →</span>
             </div>
-            <div className="no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
+            <div className={`no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${gridDesktopCols}`}>
               {newArrivals.map((p) => renderProductCard(p, 'NEW', true))}
             </div>
           </section>
@@ -1253,7 +1276,7 @@ export default function App() {
     : null;
 
   return (
-    <div className="flex min-h-screen flex-col overflow-x-hidden bg-[#F4F6FA] text-[#0F172A]">
+    <div className="storefront-shell flex min-h-screen flex-col overflow-x-hidden bg-[#F4F6FA] text-[#0F172A] transition-colors duration-300">
       {/* Announcement Bar */}
       {settings.announcementEnabled && settings.announcementText && (
         <div className="bg-[#0B132B] px-3 py-1.5 text-center text-[11px] font-semibold leading-snug text-blue-100 sm:px-4 sm:text-xs">
@@ -1760,7 +1783,7 @@ export default function App() {
 
             {/* Product Grid */}
             {filteredProducts.length > 0 ? (
-              <div className="mt-6 grid grid-cols-2 gap-3.5 sm:gap-5 lg:grid-cols-4">
+              <div className={`mt-6 grid ${activeTheme.gridClass}`}>
                 {filteredProducts.map((product) => renderProductCard(product, undefined, false))}
               </div>
             ) : (

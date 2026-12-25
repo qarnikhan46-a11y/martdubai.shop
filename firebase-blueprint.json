@@ -24,6 +24,7 @@
         "whatsapp": { "type": "object" },
         "pixels": { "type": "object" },
         "heroProductIds": { "type": "array" },
+        "activeThemeId": { "type": "string", "maxLength": 40 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["storeName", "websiteTitle", "currency", "shippingFeeFils", "sections", "updatedAt"]

@@ -65,7 +65,7 @@ service cloud.firestore {
           'storeName', 'websiteTitle', 'logoUrl', 'announcementEnabled', 'announcementText',
           'contactEmail', 'contactPhone', 'contactAddress', 'footerAbout', 'footerCopyright',
           'currency', 'currencyLabel', 'shippingFeeFils', 'freeDeliveryLabel', 'codBadgeText',
-          'sections', 'whatsapp', 'pixels', 'heroProductIds', 'updatedAt'
+          'sections', 'whatsapp', 'pixels', 'heroProductIds', 'activeThemeId', 'updatedAt'
         ])
         && d.storeName is string && d.storeName.size() >= 1 && d.storeName.size() <= 100
         && d.websiteTitle is string && d.websiteTitle.size() <= 160
@@ -87,6 +87,7 @@ service cloud.firestore {
         && (!( 'whatsapp' in d) || d.whatsapp is map)
         && (!( 'pixels' in d) || d.pixels is map)
         && (!( 'heroProductIds' in d) || (d.heroProductIds is list && d.heroProductIds.size() <= 40 && (d.heroProductIds.size() == 0 || d.heroProductIds[0] is int)))
+        && isValidOptStr(d, 'activeThemeId', 40)
         && d.updatedAt == request.time;
     }
 

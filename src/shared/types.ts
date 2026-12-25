@@ -214,6 +214,7 @@ export interface StoreSettings {
   sections: HomepageSectionConfig[];
   whatsapp: WhatsAppSettings;
   pixels: PixelSettings;
+  activeThemeId?: string;
 }
 
 export interface DiscountCode {

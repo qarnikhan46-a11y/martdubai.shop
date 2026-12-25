@@ -1380,6 +1380,7 @@ export async function handleFirebaseApiRequest<T = any>(
     whatsapp: s.whatsapp || { enabled: false, phone: '', defaultMessage: '', position: 'bottom-right' },
     pixels: s.pixels || STOREFRONT_FALLBACK.settings.pixels,
     heroProductIds: heroIds.slice(0, 40),
+    activeThemeId: String(s.activeThemeId || 'sapphire-3d').slice(0, 40),
     updatedAt: serverTimestamp(),
   });
 

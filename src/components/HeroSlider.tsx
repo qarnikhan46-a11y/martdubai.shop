@@ -7,6 +7,7 @@ import {
   Truck,
   Zap,
 } from 'lucide-react';
+import { getThemeById } from '../shared/themes';
 import {
   formatAED,
   formatAEDFull,
@@ -62,6 +63,11 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
       ? Math.round(((product.regularPriceFils - unitPrice) / product.regularPriceFils) * 100)
       : 0;
   const inStock = !product.trackInventory || product.stockQty > 0;
+  const activeTheme = getThemeById(settings.activeThemeId);
+  const heroLayout = activeTheme.heroLayout;
+  const isCentered = heroLayout === 'centered';
+  const isReversed = heroLayout === 'split-left';
+  const isEditorial = heroLayout === 'editorial';
 
   const go = (delta: number) => {
     setActiveIdx((prev) => (prev + delta + slides.length) % slides.length);
@@ -134,11 +140,29 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
           </>
         )}
 
-        {/* Balanced 2-column 3D stage */}
-        <div className="grid grid-cols-12 items-center gap-4 sm:gap-7 md:px-10 lg:gap-10 lg:px-8">
-          {/* Left: Refined typography, clear price & tactile 3D CTAs */}
-          <div className="col-span-7 flex min-w-0 flex-col justify-center sm:col-span-7">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-semibold tracking-wide text-blue-200 sm:text-xs">
+        {/* Dynamic 3D Hero Layout driven by Design Studio theme */}
+        <div
+          className={
+            isCentered
+              ? 'mx-auto flex max-w-3xl flex-col items-center gap-4 text-center sm:gap-5 md:px-12'
+              : 'grid grid-cols-12 items-center gap-4 sm:gap-7 md:px-10 lg:gap-10 lg:px-8'
+          }
+        >
+          {/* Copy, Price & Tactile 3D CTAs */}
+          <div
+            className={
+              isCentered
+                ? 'order-2 flex w-full min-w-0 flex-col items-center justify-center'
+                : isReversed
+                  ? 'col-span-7 flex min-w-0 flex-col justify-center sm:col-span-7 md:order-2'
+                  : 'col-span-7 flex min-w-0 flex-col justify-center sm:col-span-7'
+            }
+          >
+            <div
+              className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] font-semibold tracking-wide text-blue-200 sm:text-xs ${
+                isCentered ? 'justify-center' : ''
+              }`}
+            >
               <span className="truncate uppercase tracking-[0.12em]">
                 {product.categoryName || 'Featured Pick'}
               </span>
@@ -156,18 +180,32 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
             <button
               type="button"
               onClick={() => onViewProduct(product.slug)}
-              className="mt-1.5 text-left font-display text-[1.28rem] font-extrabold leading-[1.12] tracking-[-0.025em] text-white transition hover:text-blue-200 sm:mt-2 sm:text-[2.15rem] lg:text-[2.65rem]"
+              className={`mt-1.5 font-display font-extrabold leading-[1.12] tracking-[-0.025em] text-white transition hover:opacity-90 sm:mt-2 ${
+                isCentered
+                  ? 'text-center text-[1.4rem] sm:text-[2.3rem] lg:text-[2.75rem]'
+                  : isEditorial
+                    ? 'text-left text-[1.35rem] sm:text-[2.35rem] lg:text-[2.95rem]'
+                    : 'text-left text-[1.28rem] sm:text-[2.15rem] lg:text-[2.65rem]'
+              }`}
               style={{ textWrap: 'balance' }}
             >
               <span className="line-clamp-2">{product.title}</span>
             </button>
 
-            <p className="mt-2 hidden max-w-lg text-sm leading-relaxed text-slate-200/85 sm:line-clamp-2 sm:text-[0.95rem]">
+            <p
+              className={`mt-2 hidden max-w-lg text-sm leading-relaxed text-slate-200/85 sm:line-clamp-2 sm:text-[0.95rem] ${
+                isCentered ? 'text-center' : ''
+              }`}
+            >
               {product.shortDesc || product.description}
             </p>
 
             {/* Price row */}
-            <div className="mt-2.5 flex flex-wrap items-baseline gap-2 sm:mt-4 sm:gap-2.5">
+            <div
+              className={`mt-2.5 flex flex-wrap items-baseline gap-2 sm:mt-4 sm:gap-2.5 ${
+                isCentered ? 'justify-center' : ''
+              }`}
+            >
               <span className="tabular-nums text-lg font-extrabold tracking-tight text-white sm:text-2xl lg:text-[1.85rem]">
                 {formatAEDFull(unitPrice)}
               </span>
@@ -184,7 +222,11 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
             </div>
 
             {/* Tactile 3D CTAs */}
-            <div className="mt-3 flex flex-wrap items-center gap-2 sm:mt-5 sm:gap-2.5">
+            <div
+              className={`mt-3 flex flex-wrap items-center gap-2 sm:mt-5 sm:gap-2.5 ${
+                isCentered ? 'justify-center' : ''
+              }`}
+            >
               <button
                 type="button"
                 disabled={!inStock}
@@ -206,7 +248,11 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
             </div>
 
             {/* Subtle store assurances */}
-            <div className="mt-3.5 hidden items-center gap-5 text-xs font-medium text-slate-200/80 sm:flex">
+            <div
+              className={`mt-3.5 hidden items-center gap-5 text-xs font-medium text-slate-200/80 sm:flex ${
+                isCentered ? 'justify-center' : ''
+              }`}
+            >
               <span className="inline-flex items-center gap-1.5">
                 <ShieldCheck className="h-4 w-4 text-emerald-400" />
                 {settings.codBadgeText}
@@ -220,9 +266,25 @@ export function HeroSlider({ products, settings, onViewProduct, onQuickBuy }: He
             </div>
           </div>
 
-          {/* Right: Interactive 3D Floating Studio Pedestal */}
-          <div className="col-span-5 flex flex-col items-end justify-center sm:col-span-5 md:items-center">
-            <div className="relative flex w-full max-w-[144px] flex-col items-center sm:max-w-[215px] lg:max-w-[260px]">
+          {/* Interactive 3D Floating Studio Pedestal */}
+          <div
+            className={
+              isCentered
+                ? 'order-1 flex w-full flex-col items-center justify-center'
+                : isReversed
+                  ? 'col-span-5 flex flex-col items-start justify-center sm:col-span-5 md:order-1 md:items-center'
+                  : 'col-span-5 flex flex-col items-end justify-center sm:col-span-5 md:items-center'
+            }
+          >
+            <div
+              className={`relative flex w-full flex-col items-center ${
+                isCentered
+                  ? 'max-w-[160px] sm:max-w-[205px] lg:max-w-[230px]'
+                  : isEditorial
+                    ? 'max-w-[156px] sm:max-w-[240px] lg:max-w-[295px]'
+                    : 'max-w-[144px] sm:max-w-[215px] lg:max-w-[260px]'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => onViewProduct(product.slug)}
