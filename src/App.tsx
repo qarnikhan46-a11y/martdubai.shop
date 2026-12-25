@@ -25,9 +25,13 @@ import {
 import {
   apiFetch,
   buildWhatsAppUrl,
+  isGitHubPagesWithoutApi,
+  isStaticMode,
   sendVisitorEvent,
   sendVisitorHeartbeat,
   sendVisitorLeave,
+  setStaticMode,
+  StaticHostError,
   type StorefrontPayload,
 } from './lib/api';
 import {
@@ -180,11 +184,34 @@ export default function App() {
   }, [cart]);
 
   const loadStorefront = useCallback(async () => {
+    const loadFallback = async () => {
+      const { STOREFRONT_FALLBACK } = await import('./data/storefrontFallback');
+      setStaticMode(true);
+      setData(STOREFRONT_FALLBACK);
+      syncPixels(STOREFRONT_FALLBACK.settings.pixels);
+      setError(null);
+      if (STOREFRONT_FALLBACK.settings.websiteTitle && stripBase(window.location.pathname) === '/') {
+        document.title = STOREFRONT_FALLBACK.settings.websiteTitle;
+      }
+    };
+
+    if (isGitHubPagesWithoutApi()) {
+      try {
+        await loadFallback();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to load store.');
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
     try {
       const res = await apiFetch<StorefrontPayload>('/api/storefront');
       if (!res || !res.settings || !Array.isArray(res.products) || !Array.isArray(res.categories)) {
-        throw new Error('Invalid storefront response from server. Make sure the Node.js backend is running.');
+        throw new StaticHostError('Invalid storefront response from server.');
       }
+      setStaticMode(false);
       setData(res);
       syncPixels(res.settings.pixels);
       setError(null);
@@ -192,6 +219,14 @@ export default function App() {
         document.title = res.settings.websiteTitle;
       }
     } catch (err) {
+      if (err instanceof StaticHostError) {
+        try {
+          await loadFallback();
+          return;
+        } catch {
+          // fall through to error state below
+        }
+      }
       setError(err instanceof Error ? err.message : 'Unable to load store.');
     } finally {
       setLoading(false);
@@ -280,7 +315,7 @@ export default function App() {
 
   // Real-time first-party visitor tracking heartbeat
   useEffect(() => {
-    if (view === 'admin') return;
+    if (!data || view === 'admin') return;
     const pageLabel =
       view === 'product' && activeProduct
         ? activeProduct.title
@@ -299,8 +334,10 @@ export default function App() {
             : '/';
     const prodId = view === 'product' && activeProduct ? activeProduct.id : null;
 
-    sendVisitorHeartbeat({ page: pageLabel, path: pathLabel, productId: prodId, isNewPageView: true });
-    if (data?.settings.pixels) {
+    if (!isStaticMode()) {
+      sendVisitorHeartbeat({ page: pageLabel, path: pathLabel, productId: prodId, isNewPageView: true });
+    }
+    if (data.settings.pixels) {
       syncPixels(data.settings.pixels);
       trackPixelPageView(pathLabel);
       if (view === 'product' && activeProduct) {
@@ -311,6 +348,7 @@ export default function App() {
         });
       }
     }
+    if (isStaticMode()) return;
     const interval = window.setInterval(() => {
       if (!document.hidden) {
         sendVisitorHeartbeat({ page: pageLabel, path: pathLabel, productId: prodId, isNewPageView: false });
@@ -322,7 +360,7 @@ export default function App() {
       window.clearInterval(interval);
       window.removeEventListener('pagehide', onUnload);
     };
-  }, [view, activeSlug, activeProduct]);
+  }, [data, view, activeSlug, activeProduct]);
 
   const addSelectionToCart = ({
     product,

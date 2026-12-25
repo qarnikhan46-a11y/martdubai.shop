@@ -19,6 +19,38 @@ export interface StorefrontPayload {
   bestSellerIds: number[];
 }
 
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').replace(/\/+$/, '');
+let staticMode = false;
+
+export class StaticHostError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'StaticHostError';
+  }
+}
+
+export function apiUrl(path: string): string {
+  if (!path.startsWith('/')) return path;
+  return API_BASE ? `${API_BASE}${path}` : path;
+}
+
+export function isGitHubPagesWithoutApi(): boolean {
+  if (typeof window === 'undefined' || API_BASE) return false;
+  return window.location.hostname.endsWith('.github.io');
+}
+
+export function setStaticMode(enabled: boolean): void {
+  staticMode = enabled;
+}
+
+export function isStaticMode(): boolean {
+  return staticMode;
+}
+
+export function hasExternalApiBase(): boolean {
+  return Boolean(API_BASE);
+}
+
 export async function apiFetch<T = any>(
   url: string,
   options: RequestInit = {},
@@ -31,7 +63,8 @@ export async function apiFetch<T = any>(
   if (options.body && typeof options.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  const res = await fetch(url, { ...options, headers });
+  const targetUrl = url.startsWith('/api/') ? apiUrl(url) : url;
+  const res = await fetch(targetUrl, { ...options, headers });
   const text = await res.text();
   const contentType = res.headers.get('content-type') || '';
   let data: any = null;
@@ -44,8 +77,8 @@ export async function apiFetch<T = any>(
   }
   if (!res.ok) {
     if (url.startsWith('/api/') && res.status === 404 && contentType.includes('text/html')) {
-      throw new Error(
-        'Backend API server is not connected. GitHub Pages only hosts static files—deploy the full Node.js app (npm start) for live products, orders, and Admin.',
+      throw new StaticHostError(
+        'Backend API server is not connected. Showing static catalog preview on GitHub Pages.',
       );
     }
     throw new Error(
@@ -55,8 +88,8 @@ export async function apiFetch<T = any>(
     );
   }
   if (parseFailed || (url.startsWith('/api/') && contentType.includes('text/html'))) {
-    throw new Error(
-      'Backend API server is not connected. Deploy the full Node.js server (with npm start) for live products, orders, and Admin.',
+    throw new StaticHostError(
+      'Backend API server is not connected. Showing static catalog preview.',
     );
   }
   return data as T;
@@ -85,8 +118,9 @@ export function sendVisitorHeartbeat(payload: {
   productId?: number | null;
   isNewPageView?: boolean;
 }) {
+  if (staticMode || isGitHubPagesWithoutApi()) return;
   const sessionId = getVisitorSessionId();
-  fetch('/api/visitors/heartbeat', {
+  fetch(apiUrl('/api/visitors/heartbeat'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -106,8 +140,9 @@ export function sendVisitorEvent(
   path: string,
   productId?: number | null,
 ) {
+  if (staticMode || isGitHubPagesWithoutApi()) return;
   const sessionId = getVisitorSessionId();
-  fetch('/api/visitors/event', {
+  fetch(apiUrl('/api/visitors/event'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -121,10 +156,11 @@ export function sendVisitorEvent(
 }
 
 export function sendVisitorLeave() {
+  if (staticMode || isGitHubPagesWithoutApi()) return;
   const sessionId = getVisitorSessionId();
   if (typeof navigator !== 'undefined' && navigator.sendBeacon) {
     const blob = new Blob([JSON.stringify({ sessionId })], { type: 'application/json' });
-    navigator.sendBeacon('/api/visitors/leave', blob);
+    navigator.sendBeacon(apiUrl('/api/visitors/leave'), blob);
   }
 }
 

@@ -10,7 +10,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { apiFetch, getVisitorSessionId } from '../lib/api';
+import { apiFetch, getVisitorSessionId, isStaticMode } from '../lib/api';
 import {
   formatAEDFull,
   type CartItem,
@@ -127,8 +127,9 @@ export function QuickCheckoutModal({
   // Fetch authoritative server-side price/bundle/coupon calculation
   useEffect(() => {
     if (!open || confirmedOrder) return;
-    if (quotePayload.length === 0) {
+    if (quotePayload.length === 0 || isStaticMode()) {
       setQuote(null);
+      setQuoting(false);
       return;
     }
     let cancelled = false;
@@ -193,6 +194,13 @@ export function QuickCheckoutModal({
     }
     if (!cleanAddr) {
       setError('Please enter your delivery address.');
+      return;
+    }
+
+    if (isStaticMode()) {
+      setError(
+        `Online order submission requires the live Node.js server. To order now, please email ${settings.contactEmail || 'Martdubaishop@gmail.com'}.`,
+      );
       return;
     }
 

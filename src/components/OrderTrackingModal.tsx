@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Loader2, PackageSearch, X } from 'lucide-react';
-import { apiFetch } from '../lib/api';
+import { apiFetch, isStaticMode } from '../lib/api';
 import { formatAEDFull, type OrderItem, type OrderStatus } from '../shared/types';
 
 interface TrackedOrder {
@@ -39,6 +39,10 @@ export function OrderTrackingModal({ open, onClose }: { open: boolean; onClose: 
 
   const handleTrack = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isStaticMode()) {
+      setError('Live order tracking requires the Node.js backend server. Please email Martdubaishop@gmail.com for order updates.');
+      return;
+    }
     setLoading(true);
     setError(null);
     setResult(null);

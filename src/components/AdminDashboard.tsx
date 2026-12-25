@@ -38,7 +38,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import { apiFetch, getAnalyticsLabel } from '../lib/api';
+import { apiFetch, getAnalyticsLabel, isGitHubPagesWithoutApi, isStaticMode } from '../lib/api';
 import {
   formatAEDFull,
   ORDER_STATUSES,
@@ -182,6 +182,10 @@ export function AdminDashboard({
 
   // Check initial auth status
   useEffect(() => {
+    if (isStaticMode() || isGitHubPagesWithoutApi()) {
+      setAuthChecking(false);
+      return;
+    }
     apiFetch<{ setupRequired: boolean; authenticated: boolean; admin: AdminIdentity | null }>('/api/auth/status')
       .then((res) => {
         setSetupRequired(res.setupRequired);
@@ -436,6 +440,30 @@ export function AdminDashboard({
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#f6f6f7] text-slate-600">
         <Loader2 className="h-6 w-6 animate-spin" />
+      </div>
+    );
+  }
+
+  if (isStaticMode() || isGitHubPagesWithoutApi()) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f6f6f7] p-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-7 text-center shadow-sm">
+          <div className="mx-auto mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-blue-50 text-[#1D4ED8]">
+            <Lock className="h-5 w-5" />
+          </div>
+          <h1 className="text-xl font-bold text-slate-900">Backend Server Required</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            GitHub Pages only hosts the static storefront. To use the Admin Panel, orders, and database, deploy the full Node.js app (Render, Railway, or AI Studio Publish).
+          </p>
+          <button
+            type="button"
+            onClick={onBackToStore}
+            className="mt-5 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#1D4ED8] px-5 py-2.5 text-sm font-bold text-white hover:bg-[#1E40AF]"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Back to storefront
+          </button>
+        </div>
       </div>
     );
   }
