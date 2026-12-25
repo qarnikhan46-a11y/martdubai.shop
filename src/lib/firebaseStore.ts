@@ -10,6 +10,7 @@ import {
   setDoc,
   Timestamp,
   updateDoc,
+  where,
   writeBatch,
 } from 'firebase/firestore';
 import { STOREFRONT_FALLBACK } from '../data/storefrontFallback';
@@ -30,6 +31,7 @@ import {
   type OrderStatus,
   type Product,
   type ProductImage,
+  type ProductReview,
   type ProductVariant,
   type StoreSettings,
 } from '../shared/types';
@@ -228,6 +230,7 @@ function docToSettings(raw: any): { settings: StoreSettings; heroProductIds: num
     sections: Array.isArray(rest.sections) ? rest.sections : STOREFRONT_FALLBACK.settings.sections,
     whatsapp: rest.whatsapp || STOREFRONT_FALLBACK.settings.whatsapp,
     pixels: rest.pixels || STOREFRONT_FALLBACK.settings.pixels,
+    openingGateEnabled: rest.openingGateEnabled !== false,
   };
   return {
     settings: merged,
@@ -882,6 +885,83 @@ export async function handleFirebaseApiRequest<T = any>(
     return (await trackOrderInFirebase(search.get('orderNumber') || '', search.get('phone') || '')) as T;
   }
 
+  if (pathname === '/api/reviews' && method === 'GET') {
+    const pidParam = search.get('productId');
+    const pid = pidParam ? Number(pidParam) : null;
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'reviews'), where('approved', '==', true), limit(150)),
+      );
+      const reviews: ProductReview[] = snap.docs
+        .map((d) => {
+          const r = d.data();
+          return {
+            id: Number(r.id) || 0,
+            productId: Number(r.productId) || 0,
+            productTitle: String(r.productTitle || ''),
+            rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
+            authorName: String(r.authorName || ''),
+            comment: String(r.comment || ''),
+            approved: Boolean(r.approved),
+            createdAt: toIso(r.createdAt),
+            updatedAt: toIso(r.updatedAt),
+          };
+        })
+        .filter((r) => (pid && Number.isFinite(pid) ? r.productId === pid : true))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return { reviews } as T;
+    } catch {
+      return { reviews: [] } as T;
+    }
+  }
+
+  if (pathname === '/api/reviews' && method === 'POST') {
+    const productId = Math.round(Number(body.productId));
+    const rating = Math.round(Number(body.rating));
+    const authorName = String(body.authorName || '').trim().slice(0, 80);
+    const comment = String(body.comment || '').trim().slice(0, 800);
+    const productTitle = String(body.productTitle || '').trim().slice(0, 180);
+
+    if (!Number.isFinite(productId) || productId < 1) {
+      throw new Error('Invalid product selected for review.');
+    }
+    if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
+      throw new Error('Please choose a rating between 1 and 5 stars.');
+    }
+    if (authorName.length < 2) {
+      throw new Error('Please enter your name (at least 2 characters).');
+    }
+    if (comment.length < 5) {
+      throw new Error('Please write a short review (at least 5 characters).');
+    }
+
+    const id = nextNumericId();
+    const payload = {
+      id,
+      productId,
+      productTitle,
+      rating,
+      authorName,
+      comment,
+      approved: false,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    try {
+      await setDoc(doc(db, 'reviews', String(id)), payload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `reviews/${id}`);
+    }
+    return {
+      ok: true,
+      review: {
+        ...payload,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      },
+    } as T;
+  }
+
   // ---- ADMIN UPLOAD (compressed data URL <= 190KB or HTTPS URL hint) ----
   if (pathname === '/api/admin/upload' && method === 'POST') {
     const dataUrl = String(body.dataUrl || '');
@@ -1382,6 +1462,7 @@ export async function handleFirebaseApiRequest<T = any>(
     pixels: s.pixels || STOREFRONT_FALLBACK.settings.pixels,
     heroProductIds: heroIds.slice(0, 40),
     activeThemeId: String(s.activeThemeId || 'sapphire-3d').slice(0, 40),
+    openingGateEnabled: s.openingGateEnabled !== false,
     updatedAt: serverTimestamp(),
   });
 
@@ -1551,6 +1632,53 @@ export async function handleFirebaseApiRequest<T = any>(
       updatedAt: new Date().toISOString(),
     };
     return { visitors } as T;
+  }
+
+  // ---- ADMIN REVIEWS ----
+  if (pathname === '/api/admin/reviews' && method === 'GET') {
+    try {
+      const snap = await getDocs(query(collection(db, 'reviews'), limit(200)));
+      const reviews: ProductReview[] = snap.docs
+        .map((d) => {
+          const r = d.data();
+          return {
+            id: Number(r.id) || Number(d.id) || 0,
+            productId: Number(r.productId) || 0,
+            productTitle: String(r.productTitle || ''),
+            rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
+            authorName: String(r.authorName || ''),
+            comment: String(r.comment || ''),
+            approved: Boolean(r.approved),
+            createdAt: toIso(r.createdAt),
+            updatedAt: toIso(r.updatedAt),
+          };
+        })
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return { reviews } as T;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'reviews');
+    }
+  }
+
+  const revMatch = pathname.match(/^\/api\/admin\/reviews\/(\d+)$/);
+  if (revMatch && method === 'PATCH') {
+    try {
+      await updateDoc(doc(db, 'reviews', revMatch[1]), {
+        approved: Boolean(body.approved),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `reviews/${revMatch[1]}`);
+    }
+    return { ok: true } as T;
+  }
+  if (revMatch && method === 'DELETE') {
+    try {
+      await deleteDoc(doc(db, 'reviews', revMatch[1]));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `reviews/${revMatch[1]}`);
+    }
+    return { ok: true } as T;
   }
 
   if (pathname === '/api/admin/change-password' && method === 'POST') {

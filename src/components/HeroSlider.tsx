@@ -214,9 +214,14 @@ export function HeroSlider({ products, settings, lang = 'en', onViewProduct, onQ
                 {formatAEDFull(unitPrice)}
               </span>
               {onSale && (
-                <span className="tabular-nums text-[11px] text-slate-300/65 line-through sm:text-sm">
-                  {formatAEDFull(product.regularPriceFils)}
-                </span>
+                <>
+                  <span className="tabular-nums text-[11px] text-slate-300/65 line-through sm:text-sm">
+                    {formatAEDFull(product.regularPriceFils)}
+                  </span>
+                  <span className="rounded-md bg-rose-500/25 px-2 py-0.5 text-[10px] font-bold text-rose-200 ring-1 ring-rose-400/35 sm:text-xs">
+                    {t('save')} {formatAEDFull(product.regularPriceFils - unitPrice)}
+                  </span>
+                </>
               )}
               {popularBundle && popularBundle.savingsFils > 0 && (
                 <span className="hidden rounded-md bg-emerald-500/20 px-2 py-0.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-400/30 sm:inline">

@@ -25,6 +25,7 @@
         "pixels": { "type": "object" },
         "heroProductIds": { "type": "array" },
         "activeThemeId": { "type": "string", "maxLength": 40 },
+        "openingGateEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["storeName", "websiteTitle", "currency", "shippingFeeFils", "sections", "updatedAt"]
@@ -210,6 +211,23 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["sessionId", "page", "path", "isActive", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer product review moderated by Admin before public display.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "integer" },
+        "productId": { "type": "integer" },
+        "productTitle": { "type": "string", "maxLength": 180 },
+        "rating": { "type": "integer" },
+        "authorName": { "type": "string", "maxLength": 80 },
+        "comment": { "type": "string", "maxLength": 800 },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "productId", "rating", "authorName", "comment", "approved", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -248,6 +266,10 @@
     "/visitors/{sessionId}": {
       "schema": { "$ref": "#/entities/Visitor" },
       "description": "Anonymous live visitor heartbeats (Admin-only read)."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Customer product reviews (public create unapproved, public read approved only, Admin moderates)."
     }
   }
 }

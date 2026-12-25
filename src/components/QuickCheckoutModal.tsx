@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Loader2,
+  MessageCircle,
   Minus,
   Plus,
   ShieldCheck,
@@ -10,7 +11,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { apiFetch, getVisitorSessionId, isStaticMode } from '../lib/api';
+import { apiFetch, buildWhatsAppUrl, getVisitorSessionId, isStaticMode } from '../lib/api';
 import {
   formatAED,
   formatAEDFull,
@@ -325,10 +326,46 @@ export function QuickCheckoutModal({
                 </div>
               </div>
 
+              {(() => {
+                const lines = [
+                  `Order Receipt — ${settings.storeName}`,
+                  `Order #: ${confirmedOrder.orderNumber}`,
+                  `Name: ${confirmedOrder.customerName}`,
+                  `Phone: ${confirmedOrder.customerPhone}`,
+                  `Address: ${confirmedOrder.deliveryAddress}`,
+                  '',
+                  'Items:',
+                  ...confirmedOrder.items.map(
+                    (it) =>
+                      `- ${it.quantity} × ${it.productTitle}${it.bundleLabel ? ` (${it.bundleLabel})` : ''} = ${formatAEDFull(it.lineTotalFils)}`,
+                  ),
+                  confirmedOrder.discountFils > 0
+                    ? `Discount (${confirmedOrder.couponCode}): -${formatAEDFull(confirmedOrder.discountFils)}`
+                    : null,
+                  `Delivery: ${confirmedOrder.shippingFils === 0 ? 'FREE' : formatAEDFull(confirmedOrder.shippingFils)}`,
+                  `Total (Cash on Delivery): ${formatAEDFull(confirmedOrder.totalFils)}`,
+                ].filter(Boolean);
+                const msg = lines.join('\n');
+                const receiptHref =
+                  buildWhatsAppUrl(settings.whatsapp.phone, msg) ||
+                  `https://wa.me/?text=${encodeURIComponent(msg)}`;
+                return (
+                  <a
+                    href={receiptHref}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] text-sm font-bold text-white shadow-md transition hover:bg-[#1fb959]"
+                  >
+                    <MessageCircle className="h-5 w-5" />
+                    Send Order Receipt on WhatsApp
+                  </a>
+                );
+              })()}
+
               <button
                 type="button"
                 onClick={onClose}
-                className="btn-3d mt-5 h-12 w-full rounded-2xl text-sm font-bold"
+                className="btn-3d mt-2.5 h-12 w-full rounded-2xl text-sm font-bold"
               >
                 Continue Shopping
               </button>

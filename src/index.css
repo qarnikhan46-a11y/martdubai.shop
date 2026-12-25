@@ -773,8 +773,8 @@ html[data-theme="midnight-prism"] .storefront-shell {
   color: var(--ink);
 }
 
-html[data-theme="obsidian-cyber"] .storefront-shell :is(.bg-white, .bg-\[\#F4F6FA\], .bg-slate-50, .bg-slate-100, .bg-white\/70),
-html[data-theme="midnight-prism"] .storefront-shell :is(.bg-white, .bg-\[\#F4F6FA\], .bg-slate-50, .bg-slate-100, .bg-white\/70) {
+html[data-theme="obsidian-cyber"] .storefront-shell :is(.bg-white, .bg-\[\#F4F6FA\], .bg-slate-50, .bg-slate-100, .bg-white\/70, .bg-white\/95),
+html[data-theme="midnight-prism"] .storefront-shell :is(.bg-white, .bg-\[\#F4F6FA\], .bg-slate-50, .bg-slate-100, .bg-white\/70, .bg-white\/95) {
   background-color: var(--surface) !important;
 }
 
@@ -850,3 +850,255 @@ html[data-theme="midnight-prism"] .storefront-shell footer {
   border-top-color: var(--ink-line) !important;
 }
 
+html[data-theme="obsidian-cyber"] .storefront-shell .bg-amber-50,
+html[data-theme="midnight-prism"] .storefront-shell .bg-amber-50 {
+  background-color: rgba(245, 158, 11, 0.16) !important;
+}
+
+html[data-theme="obsidian-cyber"] .storefront-shell .text-amber-800,
+html[data-theme="midnight-prism"] .storefront-shell .text-amber-800 {
+  color: #fcd34d !important;
+}
+
+/* Modern dual-handle price range slider */
+.dual-range-input {
+  position: absolute;
+  inset-inline: 0;
+  width: 100%;
+  height: 2rem;
+  margin: 0;
+  background: transparent;
+  pointer-events: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dual-range-input:focus {
+  outline: none;
+}
+
+.dual-range-input::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: auto;
+  cursor: grab;
+  height: 22px;
+  width: 22px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 3px solid var(--accent, #1d4ed8);
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.28), 0 0 0 0 rgba(var(--accent-rgb, 29, 78, 216), 0.22);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.dual-range-input::-webkit-slider-thumb:hover,
+.dual-range-input:focus-visible::-webkit-slider-thumb {
+  transform: scale(1.14);
+  box-shadow: 0 6px 16px -2px rgba(15, 23, 42, 0.34), 0 0 0 5px rgba(var(--accent-rgb, 29, 78, 216), 0.18);
+}
+
+.dual-range-input:active::-webkit-slider-thumb {
+  cursor: grabbing;
+  transform: scale(1.2);
+}
+
+.dual-range-input::-moz-range-thumb {
+  pointer-events: auto;
+  cursor: grab;
+  height: 22px;
+  width: 22px;
+  border-radius: 9999px;
+  background: #ffffff;
+  border: 3px solid var(--accent, #1d4ed8);
+  box-shadow: 0 4px 12px -2px rgba(15, 23, 42, 0.28);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.dual-range-input::-moz-range-thumb:hover {
+  transform: scale(1.14);
+}
+
+/* =====================================================================
+   CINEMATIC OPENING GATE, SCROLL REVEAL & MICRO-MOTION
+   GPU-composited CSS animations; respects prefers-reduced-motion.
+   ===================================================================== */
+
+.gate-surface-left {
+  background:
+    radial-gradient(circle at 100% 50%, rgba(251, 191, 36, 0.14) 0%, transparent 45%),
+    linear-gradient(115deg, var(--stage-deep, #0b132b) 0%, var(--stage-mid, #162447) 75%, #091124 100%);
+}
+
+.gate-surface-right {
+  background:
+    radial-gradient(circle at 0% 50%, rgba(251, 191, 36, 0.14) 0%, transparent 45%),
+    linear-gradient(245deg, var(--stage-deep, #0b132b) 0%, var(--stage-mid, #162447) 75%, #091124 100%);
+}
+
+.gate-arch-glow-left,
+.gate-arch-glow-right {
+  background: radial-gradient(circle, rgba(var(--stage-glow-rgb, 59, 130, 246), 0.35) 0%, rgba(251, 191, 36, 0.12) 45%, transparent 72%);
+}
+
+.gate-seam-glow {
+  background: linear-gradient(180deg, transparent 0%, rgba(253, 224, 71, 0.85) 35%, rgba(255, 255, 255, 0.95) 50%, rgba(253, 224, 71, 0.85) 65%, transparent 100%);
+  box-shadow: 0 0 22px 2px rgba(251, 191, 36, 0.55);
+}
+
+.gate-panel-left,
+.gate-panel-right {
+  will-change: transform;
+  transition: transform 0.95s cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+.gate-open-left {
+  transform: translateX(-102%);
+}
+
+.gate-open-right {
+  transform: translateX(102%);
+}
+
+.gate-crest {
+  animation: gateCrestIn 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: transform, opacity;
+}
+
+.gate-crest-exit {
+  animation: gateCrestOut 0.5s cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
+@keyframes gateCrestIn {
+  from {
+    opacity: 0;
+    transform: scale(0.88) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes gateCrestOut {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+
+/* Scroll progress gradient bar */
+.scroll-progress-fill {
+  background: linear-gradient(90deg, var(--accent, #1d4ed8) 0%, var(--sky-glow, #93c5fd) 55%, #f59e0b 100%);
+  box-shadow: 0 0 10px rgba(var(--stage-glow-rgb, 59, 130, 246), 0.7);
+}
+
+/* Scroll reveal sections & cards */
+.scroll-reveal-up {
+  opacity: 0;
+  transform: translateY(26px);
+  transition:
+    opacity 0.62s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.62s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.scroll-reveal-scale {
+  opacity: 0;
+  transform: translateY(18px) scale(0.96);
+  transition:
+    opacity 0.56s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.56s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: opacity, transform;
+}
+
+.scroll-reveal-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+/* Subtle glossy hover sweep for product cards */
+.card-3d {
+  position: relative;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .card-3d::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(
+      115deg,
+      transparent 30%,
+      rgba(255, 255, 255, 0.28) 50%,
+      transparent 70%
+    );
+    transform: translateX(-120%);
+    transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
+    pointer-events: none;
+    z-index: 3;
+  }
+
+  .card-3d:hover::before {
+    transform: translateX(120%);
+  }
+}
+
+/* Add-to-cart badge pop */
+@keyframes cartBounce {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.38) rotate(-6deg); }
+  65% { transform: scale(0.92) rotate(4deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.cart-badge-bounce {
+  animation: cartBounce 0.45s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-reveal-up,
+  .scroll-reveal-scale {
+    opacity: 1 !important;
+    transform: none !important;
+    transition: none !important;
+  }
+  .cart-badge-bounce,
+  .gate-crest,
+  .gate-crest-exit {
+    animation: none !important;
+  }
+  .card-3d::before {
+    display: none !important;
+  }
+}
+
+/* Printable Invoice isolation (works inside iframes & live browsers without window.open) */
+@media print {
+  body.printing-invoice-open * {
+    visibility: hidden !important;
+  }
+  body.printing-invoice-open #printable-invoice,
+  body.printing-invoice-open #printable-invoice * {
+    visibility: visible !important;
+  }
+  body.printing-invoice-open #printable-invoice {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    padding: 20px !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    z-index: 99999 !important;
+  }
+  body.printing-invoice-open .no-print {
+    display: none !important;
+  }
+}

@@ -65,7 +65,7 @@ service cloud.firestore {
           'storeName', 'websiteTitle', 'logoUrl', 'announcementEnabled', 'announcementText',
           'contactEmail', 'contactPhone', 'contactAddress', 'footerAbout', 'footerCopyright',
           'currency', 'currencyLabel', 'shippingFeeFils', 'freeDeliveryLabel', 'codBadgeText',
-          'sections', 'whatsapp', 'pixels', 'heroProductIds', 'activeThemeId', 'updatedAt'
+          'sections', 'whatsapp', 'pixels', 'heroProductIds', 'activeThemeId', 'openingGateEnabled', 'updatedAt'
         ])
         && d.storeName is string && d.storeName.size() >= 1 && d.storeName.size() <= 100
         && d.websiteTitle is string && d.websiteTitle.size() <= 160
@@ -88,6 +88,7 @@ service cloud.firestore {
         && (!( 'pixels' in d) || d.pixels is map)
         && (!( 'heroProductIds' in d) || (d.heroProductIds is list && d.heroProductIds.size() <= 40 && (d.heroProductIds.size() == 0 || d.heroProductIds[0] is int)))
         && isValidOptStr(d, 'activeThemeId', 40)
+        && isValidOptBool(d, 'openingGateEnabled')
         && d.updatedAt == request.time;
     }
 
@@ -289,6 +290,20 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    function isValidReviewCreate(d) {
+      return d.keys().hasAll(['id', 'productId', 'rating', 'authorName', 'comment', 'approved', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['id', 'productId', 'productTitle', 'rating', 'authorName', 'comment', 'approved', 'createdAt', 'updatedAt'])
+        && d.id is int && d.id >= 1
+        && d.productId is int && d.productId >= 1 && d.productId <= 10000000000000000
+        && isValidOptStr(d, 'productTitle', 180)
+        && d.rating is int && d.rating >= 1 && d.rating <= 5
+        && d.authorName is string && d.authorName.size() >= 2 && d.authorName.size() <= 80
+        && d.comment is string && d.comment.size() >= 5 && d.comment.size() <= 800
+        && d.approved == false
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
     // Startup connection check document
     match /test/{docId} {
       allow get: if isValidId(docId) && docId == 'connection';
@@ -386,6 +401,20 @@ service cloud.firestore {
       allow create, update: if isValidId(sessionId) && isValidVisitor(incoming());
       allow list: if isAdmin();
       allow delete: if isAdmin() && isValidId(sessionId);
+    }
+
+    // Customer product reviews (public submit pending approval; public read approved only; Admin moderates)
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId) && (existing().approved == true || isAdmin());
+      allow list: if resource.data.approved == true || isAdmin();
+      allow create: if isValidId(reviewId) && isValidReviewCreate(incoming());
+      allow update: if isAdmin()
+        && isValidId(reviewId)
+        && incoming().approved is bool
+        && incoming().updatedAt == request.time
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['approved', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(reviewId);
     }
   }
 }

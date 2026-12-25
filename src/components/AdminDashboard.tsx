@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
+  AlertTriangle,
   Archive,
   ArrowLeft,
   BarChart3,
@@ -18,11 +19,13 @@ import {
   MessageCircle,
   Package,
   Palette,
+  Printer,
   RefreshCw,
   Settings,
   ShoppingCart,
   SlidersHorizontal,
   Sparkles,
+  Star,
   Tag,
   Trash2,
   Users,
@@ -72,7 +75,9 @@ import {
 import { AdminDealsPanel } from './AdminDealsPanel';
 import { AdminHeroBannerPanel } from './AdminHeroBannerPanel';
 import { AdminPixelsPanel } from './AdminPixelsPanel';
+import { AdminReviewsPanel } from './AdminReviewsPanel';
 import { AdminThemesPanel } from './AdminThemesPanel';
+import { PrintableInvoice } from './PrintableInvoice';
 import {
   AdminBundlesPanel,
   AdminCollectionsPanel,
@@ -94,6 +99,7 @@ type AdminTab =
   | 'deals'
   | 'analytics'
   | 'visitors'
+  | 'reviews'
   | 'themes'
   | 'customization'
   | 'pixels'
@@ -108,6 +114,7 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: any }> = [
   { id: 'themes', label: 'Design Studio', icon: Sparkles },
   { id: 'collections', label: 'Categories', icon: FolderOpen },
   { id: 'customers', label: 'Customers', icon: Users },
+  { id: 'reviews', label: 'Reviews', icon: Star },
   { id: 'discounts', label: 'Discounts', icon: Tag },
   { id: 'bundles', label: 'Bundles', icon: Layers },
   { id: 'deals', label: 'Deals', icon: Flame },
@@ -183,10 +190,19 @@ export function AdminDashboard({
   const [orderTo, setOrderTo] = useState('');
   const [showArchived, setShowArchived] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null);
+  const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<number | null>(null);
   const [orderNoteDraft, setOrderNoteDraft] = useState('');
   const [customerSearch, setCustomerSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+
+  const lowStockProducts = useMemo(
+    () =>
+      products
+        .filter((p) => p.trackInventory && p.stockQty <= 5)
+        .sort((a, b) => a.stockQty - b.stockQty),
+    [products],
+  );
 
   const toastTimer = useRef<number | null>(null);
   const notify = useCallback((msg: string, isError = false) => {
@@ -805,6 +821,61 @@ export function AdminDashboard({
                   </div>
                 </div>
               </div>
+
+              {/* Low-Stock Alert Card */}
+              <div className="rounded-xl border border-slate-200 bg-white p-5">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`flex h-7 w-7 items-center justify-center rounded-lg ${
+                        lowStockProducts.length > 0
+                          ? 'bg-amber-100 text-amber-700'
+                          : 'bg-emerald-100 text-emerald-700'
+                      }`}
+                    >
+                      <AlertTriangle className="h-4 w-4" />
+                    </span>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      Low Stock Alerts ({lowStockProducts.length})
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTab('products')}
+                    className="text-xs font-semibold text-[#008060] hover:underline"
+                  >
+                    Manage Stock
+                  </button>
+                </div>
+                {lowStockProducts.length === 0 ? (
+                  <p className="text-xs text-slate-500">
+                    All tracked products have healthy stock levels (more than 5 units).
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {lowStockProducts.slice(0, 6).map((p) => (
+                      <div
+                        key={p.id}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="truncate text-xs font-bold text-slate-900">{p.title}</div>
+                          <div className="text-[11px] font-semibold text-amber-800">
+                            {p.stockQty === 0 ? 'Out of stock' : `Only ${p.stockQty} left`}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setTab('products')}
+                          className="shrink-0 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                        >
+                          Edit
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -996,6 +1067,14 @@ export function AdminDashboard({
                     </div>
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-5 py-3">
                       <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setInvoiceOrder(selectedOrder)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
+                        >
+                          <Printer className="h-3.5 w-3.5" />
+                          Print Invoice / Slip
+                        </button>
                         <button
                           type="button"
                           onClick={() => archiveOrder(selectedOrder.id, !selectedOrder.isArchived)}
@@ -1358,8 +1437,22 @@ export function AdminDashboard({
           {tab === 'settings' && settings && (
             <AdminSettingsPanel mode="general" settings={settings} token={token} onChanged={handleChanged} notify={notify} />
           )}
+
+          {/* CUSTOMER REVIEWS MODERATION */}
+          {tab === 'reviews' && (
+            <AdminReviewsPanel token={token} notify={notify} />
+          )}
         </main>
       </div>
+
+      {/* Printable Invoice Modal */}
+      {invoiceOrder && (
+        <PrintableInvoice
+          order={invoiceOrder}
+          settings={settings}
+          onClose={() => setInvoiceOrder(null)}
+        />
+      )}
 
       {/* Admin toast */}
       {toast && (

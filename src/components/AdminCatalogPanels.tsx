@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  Copy,
   Edit3,
   ExternalLink,
   Loader2,
@@ -268,6 +269,61 @@ export function AdminProductsPanel({
     }
   };
 
+  const handleDuplicate = async (p: Product) => {
+    try {
+      const payload = {
+        title: `${p.title} (Copy)`.slice(0, 180),
+        sku: p.sku ? `${p.sku}-COPY`.slice(0, 80) : '',
+        shortDesc: p.shortDesc || '',
+        description: p.description || '',
+        ingredients: p.ingredients || '',
+        allergensHas: p.allergensHas || '',
+        allergensMay: p.allergensMay || '',
+        categoryId: p.categoryId ?? null,
+        regularPriceFils: p.regularPriceFils,
+        salePriceFils: p.salePriceFils ?? null,
+        stockQty: p.stockQty || 0,
+        trackInventory: Boolean(p.trackInventory),
+        status: 'draft' as ProductStatus,
+        isFeatured: false,
+        showInHero: false,
+        heroSortOrder: 0,
+        tags: Array.isArray(p.tags) ? p.tags : [],
+        coat: p.coat || '',
+        stageColor: p.stageColor || '#f7bdcb',
+        proteinLabel: p.proteinLabel || '',
+        seoTitle: p.seoTitle || '',
+        seoDescription: p.seoDescription || '',
+        foilIndex: p.foilIndex ?? null,
+        images: (p.images || []).slice(0, 10).map((im, i) => ({
+          url: im.url,
+          altText: im.altText || p.title,
+          isPrimary: i === 0,
+        })),
+        variants: (p.variants || []).map((v) => ({
+          name: v.name,
+          sku: v.sku,
+          priceFils: v.priceFils,
+          stockQty: v.stockQty,
+          isActive: v.isActive,
+        })),
+        bundles: (p.bundles || []).map((b) => ({
+          label: b.label,
+          quantity: b.quantity,
+          totalPriceFils: b.totalPriceFils,
+          badgeText: b.badgeText,
+          isPopular: b.isPopular,
+          isActive: b.isActive,
+        })),
+      };
+      await apiFetch('/api/admin/products', { method: 'POST', body: JSON.stringify(payload) }, token);
+      notify(`Duplicated "${p.title}" as Draft.`);
+      await onChanged();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Duplicate failed', true);
+    }
+  };
+
   const filtered = products.filter(
     (p) =>
       p.title.toLowerCase().includes(search.toLowerCase()) ||
@@ -383,6 +439,18 @@ export function AdminProductsPanel({
                       </div>
                     ) : (
                       <div className="inline-flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setConfirmDeleteId(null);
+                            handleDuplicate(p);
+                          }}
+                          title="Duplicate product as Draft"
+                          className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                          Copy
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -587,27 +655,47 @@ export function AdminProductsPanel({
                   </select>
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Regular Price (AED) *</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">Original / Regular Price *</label>
                   <input
                     required
                     type="number"
                     step="0.01"
                     min="0"
+                    placeholder="e.g. 80"
                     value={editing.regularPriceAed}
                     onChange={(e) => setEditing({ ...editing, regularPriceAed: e.target.value })}
                     className="h-10 w-full rounded-lg border border-slate-300 px-3 outline-none focus:border-[#008060]"
                   />
                 </div>
                 <div>
-                  <label className="mb-1 block text-xs font-semibold text-slate-700">Sale Price (AED, optional)</label>
+                  <label className="mb-1 block text-xs font-semibold text-slate-700">
+                    Sale / Discount Price (optional)
+                  </label>
                   <input
                     type="number"
                     step="0.01"
                     min="0"
+                    placeholder="e.g. 50"
                     value={editing.salePriceAed}
                     onChange={(e) => setEditing({ ...editing, salePriceAed: e.target.value })}
                     className="h-10 w-full rounded-lg border border-slate-300 px-3 outline-none focus:border-[#008060]"
                   />
+                  {(() => {
+                    const reg = Number(editing.regularPriceAed);
+                    const sale = Number(editing.salePriceAed);
+                    if (editing.salePriceAed.trim() !== '' && Number.isFinite(reg) && Number.isFinite(sale) && reg > 0 && sale >= 0 && sale < reg) {
+                      const diffFils = Math.round((reg - sale) * 100);
+                      const pct = Math.round(((reg - sale) / reg) * 100);
+                      return (
+                        <p className="mt-1 text-[11px] font-bold text-emerald-700">
+                          Customer sees: <span className="line-through text-slate-400">{formatAEDFull(Math.round(reg * 100))}</span>{' '}
+                          <span className="text-rose-600">{formatAEDFull(Math.round(sale * 100))}</span>{' '}
+                          · Save {formatAEDFull(diffFils)} (-{pct}%)
+                        </p>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
                 <div>
                   <label className="mb-1 block text-xs font-semibold text-slate-700">SKU</label>
@@ -2032,6 +2120,14 @@ export function AdminCustomizationPanel({
             Show top announcement bar
           </label>
           <input value={form.announcementText} onChange={(e) => setForm({ ...form, announcementText: e.target.value })} className="h-10 w-full rounded-lg border border-slate-300 px-3 text-xs" />
+          <label className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 text-xs font-semibold text-slate-800">
+            <span>Show Grand Opening Gate Intro (plays once per visit)</span>
+            <input
+              type="checkbox"
+              checked={form.openingGateEnabled !== false}
+              onChange={(e) => setForm({ ...form, openingGateEnabled: e.target.checked })}
+            />
+          </label>
         </div>
 
         {/* Contact & Footer */}

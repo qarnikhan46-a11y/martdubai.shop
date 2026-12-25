@@ -215,6 +215,19 @@ export interface StoreSettings {
   whatsapp: WhatsAppSettings;
   pixels: PixelSettings;
   activeThemeId?: string;
+  openingGateEnabled?: boolean;
+}
+
+export interface ProductReview {
+  id: number;
+  productId: number;
+  productTitle: string;
+  rating: number;
+  authorName: string;
+  comment: string;
+  approved: boolean;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface DiscountCode {
