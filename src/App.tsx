@@ -1,13 +1,15 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
   ChevronRight,
+  CreditCard,
   Eye,
   Flame,
   Globe,
   Heart,
   History,
+  Home,
   LayoutGrid,
   Loader2,
   Mail,
@@ -24,7 +26,6 @@ import {
   TrendingUp,
   Truck,
   X,
-  Zap,
 } from 'lucide-react';
 import {
   apiFetch,
@@ -57,6 +58,7 @@ import {
   type DealSection,
   type Order,
   type Product,
+  type ProductReview,
   type ProductVariant,
   type StoreSettings,
 } from './shared/types';
@@ -69,19 +71,32 @@ import {
   type StoreLanguage,
 } from './shared/i18n';
 import { getThemeById, THEME_CACHE_KEY } from './shared/themes';
-import { HeroSlider } from './components/HeroSlider';
 import { CompareModal, CompareTray } from './components/CompareModal';
-import { OpeningGate } from './components/OpeningGate';
 import { OrderTrackingModal } from './components/OrderTrackingModal';
 import { ProductDetailView } from './components/ProductDetailView';
 import { OfflineIndicator, PWAInstallButton } from './components/PWAInstall';
 import { PriceRangeSlider } from './components/PriceRangeSlider';
 import { QuickCheckoutModal } from './components/QuickCheckoutModal';
 import { QuickViewModal } from './components/QuickViewModal';
-import { ScrollProgressBar } from './components/ScrollProgressBar';
-import { ScrollReveal } from './components/ScrollReveal';
-import { DealCountdownBadge, getLowStockLabel } from './components/UrgencyBar';
+import { DealCountdownBadge } from './components/UrgencyBar';
 import { WishlistDrawer } from './components/WishlistDrawer';
+import { PurpleBannerCarousel } from './components/PurpleBannerCarousel';
+import { ShopByCollectionSection } from './components/ShopByCollectionSection';
+import { HomeFeaturedSpotlight } from './components/HomeFeaturedSpotlight';
+import { FloatingProductCard } from './components/FloatingProductCard';
+import { CategoryShowcaseSection } from './components/CategoryShowcaseSection';
+import { CommunityFeedbackSection } from './components/CommunityFeedbackSection';
+import { WhyChooseAndReviewSection } from './components/WhyChooseAndReviewSection';
+import { StoryAndJourneySection } from './components/StoryAndJourneySection';
+import { AnnouncementBar } from './components/AnnouncementBar';
+import { MobileBottomNav } from './components/MobileBottomNav';
+import { NewsletterSection } from './components/NewsletterSection';
+import { PolicyModal, type PolicyKey } from './components/PolicyModal';
+import {
+  resolveHomepageContent,
+  resolvePolicyPages,
+  resolveSocialLinks,
+} from './data/homepageDefaults';
 
 const WISHLIST_KEY = 'martdubai_wishlist_v1';
 const RECENT_KEY = 'martdubai_recent_v1';
@@ -146,6 +161,8 @@ export default function App() {
   const [maxPriceInput, setMaxPriceInput] = useState('');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'newest'>('featured');
   const [onlyOnSale, setOnlyOnSale] = useState(false);
+  const [onlyInStock, setOnlyInStock] = useState(false);
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
@@ -188,9 +205,13 @@ export default function App() {
   const [visibleCount, setVisibleCount] = useState(8);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [cartToast, setCartToast] = useState<{ title: string; count: number } | null>(null);
+  const [wishlistToast, setWishlistToast] = useState<{ added: boolean; title: string } | null>(null);
   const [addedFeedbackKey, setAddedFeedbackKey] = useState<string | null>(null);
   const [cartBump, setCartBump] = useState(false);
+  const [storeReviews, setStoreReviews] = useState<ProductReview[]>([]);
+  const [policyModalKey, setPolicyModalKey] = useState<PolicyKey | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const wishlistToastTimerRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const cartBumpTimerRef = useRef<number | null>(null);
   const catMenuRef = useRef<HTMLDivElement | null>(null);
@@ -228,6 +249,19 @@ export default function App() {
       if (feedbackTimerRef.current) window.clearTimeout(feedbackTimerRef.current);
     };
   }, []);
+
+  const loadStoreReviews = useCallback(async () => {
+    try {
+      const res = await apiFetch<{ reviews: ProductReview[] }>('/api/reviews');
+      setStoreReviews(Array.isArray(res.reviews) ? res.reviews : []);
+    } catch {
+      // non-blocking
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStoreReviews();
+  }, [loadStoreReviews]);
 
   // Close category dropdowns & live search preview on outside click or Escape
   useEffect(() => {
@@ -276,11 +310,21 @@ export default function App() {
     }
   }, [recentIds]);
 
-  const toggleWishlist = useCallback((productId: number) => {
-    setWishlistIds((prev) =>
-      prev.includes(productId) ? prev.filter((id) => id !== productId) : [productId, ...prev],
-    );
-  }, []);
+  const toggleWishlist = useCallback(
+    (productId: number) => {
+      const prodTitle =
+        data?.products.find((p) => p.id === productId)?.title?.replace(/&amp;/g, '&') || 'Product';
+      const exists = wishlistIds.includes(productId);
+      setWishlistIds((prev) =>
+        prev.includes(productId) ? prev.filter((id) => id !== productId) : [productId, ...prev],
+      );
+      setCartToast(null);
+      setWishlistToast({ added: !exists, title: prodTitle });
+      if (wishlistToastTimerRef.current) window.clearTimeout(wishlistToastTimerRef.current);
+      wishlistToastTimerRef.current = window.setTimeout(() => setWishlistToast(null), 2400);
+    },
+    [data, wishlistIds],
+  );
 
   const toggleCompare = useCallback((productId: number) => {
     setCompareIds((prev) => {
@@ -551,12 +595,15 @@ export default function App() {
     variant = null,
     bundle = null,
     openCheckout = true,
+    packs = 1,
   }: {
     product: Product;
     variant?: ProductVariant | null;
     bundle?: BundleOffer | null;
     openCheckout?: boolean;
+    packs?: number;
   }) => {
+    const safePacks = Math.max(1, Math.floor(packs || 1));
     const unitRegular = variant ? variant.priceFils : product.effectivePriceFils;
     const bundleQty = bundle ? bundle.quantity : 1;
     const lineTotal = bundle ? bundle.totalPriceFils : unitRegular;
@@ -565,16 +612,16 @@ export default function App() {
     setCart((prev) => {
       const existing = prev.find((it) => it.key === key);
       if (existing) {
-        return prev.map((it) =>
-          it.key === key
-            ? {
-                ...it,
-                packs: it.packs + 1,
-                lineTotalFils: lineTotal * (it.packs + 1),
-                regularTotalFils: unitRegular * bundleQty * (it.packs + 1),
-              }
-            : it,
-        );
+        return prev.map((it) => {
+          if (it.key !== key) return it;
+          const nextPacks = it.packs + safePacks;
+          return {
+            ...it,
+            packs: nextPacks,
+            lineTotalFils: lineTotal * nextPacks,
+            regularTotalFils: unitRegular * bundleQty * nextPacks,
+          };
+        });
       }
       return [
         ...prev,
@@ -589,10 +636,10 @@ export default function App() {
           bundleId: bundle?.id ?? null,
           bundleLabel: bundle?.label ?? null,
           bundleQuantity: bundleQty,
-          packs: 1,
+          packs: safePacks,
           unitPriceFils: Math.round(lineTotal / bundleQty),
-          lineTotalFils: lineTotal,
-          regularTotalFils: unitRegular * bundleQty,
+          lineTotalFils: lineTotal * safePacks,
+          regularTotalFils: unitRegular * bundleQty * safePacks,
         },
       ];
     });
@@ -669,15 +716,15 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F4F6FA] text-[#0F172A]">
-        <Loader2 className="h-8 w-8 animate-spin text-[#1D4ED8]" />
+      <div className="flex min-h-screen items-center justify-center bg-[#F4F6FA] text-[#0A0A0A]">
+        <Loader2 className="h-8 w-8 animate-spin text-[#F5B400]" />
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F6FA] p-6 text-center text-[#0F172A]">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#F4F6FA] p-6 text-center text-[#0A0A0A]">
         <h1 className="font-display text-3xl font-extrabold">Store unavailable</h1>
         <p className="mt-2 text-sm text-[#475569]">{error || 'Please try again shortly.'}</p>
         <button
@@ -727,9 +774,10 @@ export default function App() {
         !onlyOnSale ||
         (p.salePriceFils !== null && p.salePriceFils < p.regularPriceFils) ||
         dealSections.some((ds) => ds.items.some((it) => it.productId === p.id));
+      const matchStock = !onlyInStock || !p.trackInventory || p.stockQty > 0;
       const matchMinPrice = minPriceFils === null || p.effectivePriceFils >= minPriceFils;
       const matchMaxPrice = maxPriceFils === null || p.effectivePriceFils <= maxPriceFils;
-      return matchCat && matchSearch && matchSale && matchMinPrice && matchMaxPrice;
+      return matchCat && matchSearch && matchSale && matchStock && matchMinPrice && matchMaxPrice;
     })
     .sort((a, b) => {
       if (sortBy === 'price-asc') return a.effectivePriceFils - b.effectivePriceFils;
@@ -744,6 +792,7 @@ export default function App() {
     setMinPriceInput('');
     setMaxPriceInput('');
     setOnlyOnSale(false);
+    setOnlyInStock(false);
     setSortBy('featured');
     if (view === 'products') {
       window.history.replaceState({}, '', withBase('/products'));
@@ -794,7 +843,7 @@ export default function App() {
     if (!searchFocused || !liveSearchQuery) return null;
     return (
       <div
-        className={`panel-3d absolute z-50 mt-1.5 overflow-hidden rounded-2xl text-[#0F172A] shadow-2xl ${
+        className={`panel-3d absolute z-50 mt-1.5 overflow-hidden rounded-2xl text-[#0A0A0A] shadow-2xl ${
           mobile ? 'left-0 right-0 top-full' : 'right-0 top-full w-80'
         }`}
       >
@@ -813,7 +862,7 @@ export default function App() {
                     setSearchFocused(false);
                     navigate('product', mp.slug);
                   }}
-                  className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-blue-50/70"
+                  className="flex w-full items-center gap-3 px-3 py-2.5 text-left transition hover:bg-[#FFF8DC]/80"
                 >
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50 p-1">
                     {mp.images[0]?.url ? (
@@ -828,12 +877,12 @@ export default function App() {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-[#0F172A]">{mp.title}</div>
+                    <div className="truncate text-xs font-bold text-[#0A0A0A]">{mp.title}</div>
                     <div className="truncate text-[10px] font-medium text-[#64748B]">
                       {mp.categoryName || settings.storeName}
                     </div>
                   </div>
-                  <div className="shrink-0 tabular-nums text-xs font-extrabold text-[#1D4ED8]">
+                  <div className="shrink-0 tabular-nums text-xs font-extrabold text-[#F5B400]">
                     {formatAED(mp.effectivePriceFils)}
                   </div>
                 </button>
@@ -845,7 +894,7 @@ export default function App() {
                 setSearchFocused(false);
                 navigate('products', { category: selectedCategory });
               }}
-              className="flex w-full items-center justify-center gap-1 border-t border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs font-bold text-[#1D4ED8] transition hover:bg-blue-50"
+              className="flex w-full items-center justify-center gap-1 border-t border-slate-200/80 bg-slate-50 px-3 py-2.5 text-xs font-bold text-[#B88400] transition hover:bg-[#FAF9F6]"
             >
               View all {liveSearchMatches.length} {liveSearchMatches.length === 1 ? 'result' : 'results'}
               <ChevronRight className="h-3.5 w-3.5" />
@@ -859,49 +908,36 @@ export default function App() {
   const renderRecentlyViewedStrip = () => {
     if (recentProducts.length === 0) return null;
     return (
-      <section className="mx-auto max-w-6xl px-4 py-8 sm:px-6 sm:py-10">
-        <div className="flex items-end justify-between gap-2">
+      <section className="mx-auto max-w-[1320px] px-4 py-8 sm:px-6 sm:py-10">
+        <div className="mb-5 flex items-end justify-between gap-2">
           <div>
-            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] sm:text-xs">
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#B88400] sm:text-xs">
               <History className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               <span>Your History</span>
             </div>
-            <h2 className="mt-0.5 font-display text-xl font-extrabold text-[#0F172A] sm:text-2xl">
+            <h2 className="font-editorial mt-0.5 text-2xl font-bold text-[#0A0A0A] sm:text-3xl">
               Recently Viewed
             </h2>
           </div>
-          <span className="shrink-0 text-[11px] font-semibold text-[#64748B] sm:hidden">Swipe →</span>
+          <span className="shrink-0 text-[11px] font-semibold text-[#71717A] sm:hidden">Swipe →</span>
         </div>
-        <div className="no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
-          {recentProducts.slice(0, 6).map((rp) => (
-            <button
-              key={rp.id}
-              type="button"
-              onClick={() => navigate('product', rp.slug)}
-              className="card-3d group flex w-[42vw] max-w-[175px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl text-left"
-            >
-              <div className="stage-3d-pedestal flex aspect-square items-center justify-center p-3">
-                {rp.images[0]?.url ? (
-                  <img
-                    src={rp.images[0].url}
-                    alt={rp.title}
-                    loading="lazy"
-                    className="h-full w-full object-contain transition-transform duration-300 group-hover:scale-105"
-                    referrerPolicy="no-referrer"
-                  />
-                ) : (
-                  <ShoppingBag className="h-8 w-8 text-slate-300" />
-                )}
-              </div>
-              <div className="p-3">
-                <div className="truncate text-xs font-bold text-[#0F172A] group-hover:text-[#1D4ED8]">
-                  {rp.title}
-                </div>
-                <div className="mt-1 tabular-nums text-xs font-extrabold text-[#1D4ED8]">
-                  {formatAEDFull(rp.effectivePriceFils)}
-                </div>
-              </div>
-            </button>
+        <div className="no-scrollbar -mx-4 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-3 sm:mx-0 sm:grid sm:grid-cols-3 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
+          {recentProducts.slice(0, 4).map((rp) => (
+            <div key={rp.id} className="w-[56vw] max-w-[230px] shrink-0 snap-start sm:w-auto sm:max-w-none">
+              <FloatingProductCard
+                product={rp}
+                compact
+                isWishlisted={wishlistIds.includes(rp.id)}
+                isCompared={compareIds.includes(rp.id)}
+                justAdded={addedFeedbackKey === String(rp.id)}
+                onOpenProduct={(slug) => navigate('product', slug)}
+                onAddToCart={(prod) =>
+                  addSelectionToCart({ product: prod, bundle: null, openCheckout: false })
+                }
+                onToggleWishlist={toggleWishlist}
+                onToggleCompare={toggleCompare}
+              />
+            </div>
           ))}
         </div>
       </section>
@@ -912,220 +948,31 @@ export default function App() {
     product: Product,
     badgeOverride?: string,
     carousel = false,
-  ) => {
-    const popularBundle = product.bundles.find((b) => b.isActive && b.isPopular) || null;
-    const inStock = !product.trackInventory || product.stockQty > 0;
-    const onSale = product.salePriceFils !== null && product.salePriceFils < product.regularPriceFils;
-    const discountPct =
-      onSale && product.regularPriceFils > 0
-        ? Math.round(((product.regularPriceFils - product.effectivePriceFils) / product.regularPriceFils) * 100)
-        : 0;
-    const badge =
-      badgeOverride ||
-      (onSale && discountPct >= 5
-        ? `-${discountPct}%`
-        : onSale
-          ? 'SALE'
-          : popularBundle
-            ? popularBundle.badgeText || 'BEST VALUE'
-            : '');
-    const justAdded = addedFeedbackKey === String(product.id);
-    const isWishlisted = wishlistIds.includes(product.id);
-    const isCompared = compareIds.includes(product.id);
-    const lowStock = getLowStockLabel(product);
-
-    return (
-      <article
-        key={product.id}
-        className={`card-3d group flex flex-col overflow-hidden rounded-2xl ${
-          carousel ? 'w-[62vw] max-w-[238px] shrink-0 snap-start sm:w-auto sm:max-w-none' : 'w-full'
-        }`}
-      >
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => navigate('product', product.slug)}
-            className="stage-3d-pedestal flex aspect-square w-full items-center justify-center overflow-hidden p-4 text-left sm:p-5"
-          >
-            {badge && (
-              <span
-                className={`absolute left-2.5 top-2.5 z-10 rounded-md px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow-sm sm:left-3 sm:top-3 sm:px-2.5 sm:py-1 sm:text-[10px] ${
-                  badge === 'NEW'
-                    ? 'bg-[#1D4ED8]'
-                    : badge === 'BEST SELLER'
-                      ? 'bg-[#0F172A]'
-                      : 'bg-[#E11D48]'
-                }`}
-              >
-                {badge}
-              </span>
-            )}
-            {!inStock ? (
-              <span className="absolute bottom-2.5 left-2.5 z-10 rounded-md bg-slate-900/85 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white backdrop-blur-xs sm:text-[10px]">
-                Sold Out
-              </span>
-            ) : lowStock ? (
-              <span className="absolute bottom-2.5 left-2.5 z-10 rounded-md bg-amber-500 px-2 py-0.5 text-[9px] font-bold text-white shadow-sm sm:text-[10px]">
-                {lowStock}
-              </span>
-            ) : null}
-            {product.images[0]?.url ? (
-              <img
-                src={product.images[0].url}
-                alt={product.title}
-                loading="lazy"
-                className="h-full w-full object-contain transition-transform duration-300 ease-out group-hover:-translate-y-1 group-hover:scale-105"
-                referrerPolicy="no-referrer"
-              />
-            ) : product.foilIndex !== null ? (
-              <span className={`foil-pack foil-f${product.foilIndex} h-[82%]`} />
-            ) : (
-              <ShoppingBag className="h-10 w-10 text-slate-300" />
-            )}
-          </button>
-
-          {/* Compact Wishlist, Quick-View & Compare controls */}
-          <div className="absolute right-2 top-2 z-20 flex flex-col gap-1.5 sm:right-2.5 sm:top-2.5">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleWishlist(product.id);
-              }}
-              aria-label={isWishlisted ? `Remove ${product.title} from wishlist` : `Save ${product.title} to wishlist`}
-              title={isWishlisted ? 'Saved' : 'Save'}
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/90 text-slate-600 shadow-sm backdrop-blur-xs transition hover:bg-white hover:text-rose-600 sm:h-8 sm:w-8"
-            >
-              <Heart className={`h-3.5 w-3.5 ${isWishlisted ? 'fill-rose-500 text-rose-500' : ''}`} />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                setQuickViewProduct(product);
-              }}
-              aria-label={`Quick view ${product.title}`}
-              title="Quick View"
-              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/90 text-slate-600 shadow-sm backdrop-blur-xs transition hover:bg-white hover:text-[#1D4ED8] sm:h-8 sm:w-8"
-            >
-              <Eye className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleCompare(product.id);
-              }}
-              aria-label={isCompared ? `Remove ${product.title} from compare` : `Compare ${product.title}`}
-              title={isCompared ? 'In Compare' : 'Compare'}
-              className={`flex h-7 w-7 items-center justify-center rounded-lg shadow-sm backdrop-blur-xs transition sm:h-8 sm:w-8 ${
-                isCompared
-                  ? 'bg-[#1D4ED8] text-white'
-                  : 'bg-white/90 text-slate-600 hover:bg-white hover:text-[#1D4ED8]'
-              }`}
-            >
-              <Scale className="h-3.5 w-3.5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex flex-1 flex-col p-3.5 sm:p-4">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className="truncate text-[10px] font-semibold uppercase tracking-wider text-[#64748B]">
-              {product.categoryName || settings.storeName}
-            </span>
-            <span className="shrink-0 text-[10px] font-bold text-[#059669]">
-              Free COD
-            </span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => navigate('product', product.slug)}
-            className="mt-1 line-clamp-2 text-left text-[13px] font-bold leading-snug text-[#0F172A] transition hover:text-[#1D4ED8] sm:text-[15px]"
-          >
-            {product.title}
-          </button>
-
-          {product.shortDesc && (
-            <p className="mt-1 line-clamp-1 hidden text-xs text-[#64748B] sm:block">
-              {product.shortDesc}
-            </p>
-          )}
-
-          <div className="mt-auto pt-3">
-            <div className="flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 sm:gap-2">
-              <span className={`tabular-nums text-[15px] font-extrabold sm:text-[17px] ${onSale ? 'text-[#E11D48]' : 'text-[#0F172A]'}`}>
-                {formatAEDFull(product.effectivePriceFils)}
-              </span>
-              {onSale && (
-                <span className="tabular-nums text-[11px] font-medium text-[#94A3B8] line-through sm:text-xs">
-                  {formatAEDFull(product.regularPriceFils)}
-                </span>
-              )}
-            </div>
-            {onSale && (
-              <p className="mt-0.5 text-[10px] font-bold text-[#059669] sm:text-[11px]">
-                Save {formatAEDFull(product.regularPriceFils - product.effectivePriceFils)}
-                {discountPct >= 1 ? ` (${discountPct}% off)` : ''}
-              </p>
-            )}
-
-            {product.bundles.length > 0 && (
-              <p className="mt-0.5 truncate text-[10px] font-semibold text-[#1D4ED8] sm:text-[11px]">
-                {product.bundles.length} bundle {product.bundles.length === 1 ? 'offer' : 'offers'} available
-              </p>
-            )}
-
-            <div className="mt-2.5 flex gap-1.5 sm:mt-3 sm:gap-2">
-              <button
-                type="button"
-                disabled={!inStock}
-                onClick={() =>
-                  addSelectionToCart({
-                    product,
-                    bundle: null,
-                    openCheckout: false,
-                  })
-                }
-                className={`flex h-9 flex-1 items-center justify-center gap-1 rounded-xl text-[11px] font-bold disabled:opacity-45 sm:h-10 sm:gap-1.5 sm:text-xs ${
-                  justAdded ? 'btn-3d-emerald' : 'btn-3d'
-                }`}
-              >
-                {justAdded ? (
-                  <>
-                    <Check className="h-3.5 w-3.5" />
-                    <span>{t('added')}</span>
-                  </>
-                ) : (
-                  <>
-                    <ShoppingCart className="h-3.5 w-3.5" />
-                    <span>{inStock ? t('addToCart') : t('outOfStock')}</span>
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                disabled={!inStock}
-                onClick={() =>
-                  addSelectionToCart({
-                    product,
-                    bundle: null,
-                    openCheckout: true,
-                  })
-                }
-                title="Quick Buy COD"
-                aria-label={`Buy ${product.title} now`}
-                className="btn-3d-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-xl disabled:opacity-45 sm:h-10 sm:w-10"
-              >
-                <Zap className="h-3.5 w-3.5 text-[#1D4ED8]" />
-              </button>
-            </div>
-          </div>
-        </div>
-      </article>
-    );
-  };
+  ) => (
+    <div
+      key={product.id}
+      className={carousel ? 'w-[62vw] max-w-[248px] shrink-0 snap-start sm:w-auto sm:max-w-none' : 'w-full'}
+    >
+      <FloatingProductCard
+        product={product}
+        badgeOverride={badgeOverride}
+        isWishlisted={wishlistIds.includes(product.id)}
+        isCompared={compareIds.includes(product.id)}
+        justAdded={addedFeedbackKey === String(product.id)}
+        onOpenProduct={(slug) => navigate('product', slug)}
+        onAddToCart={(prod) =>
+          addSelectionToCart({
+            product: prod,
+            bundle: null,
+            openCheckout: false,
+          })
+        }
+        onToggleWishlist={toggleWishlist}
+        onQuickView={(prod) => setQuickViewProduct(prod)}
+        onToggleCompare={toggleCompare}
+      />
+    </div>
+  );
 
   const orderedSections = [...settings.sections]
     .filter((s) => s.enabled)
@@ -1134,21 +981,7 @@ export default function App() {
   const renderSection = (id: StoreSettings['sections'][number]['id']) => {
     switch (id) {
       case 'hero_slider':
-        if (searchQuery.trim() || selectedCategory !== 'all' || onlyOnSale) return null;
-        if (heroProducts.length === 0) return null;
-        return (
-          <div key={id} className="animate-burst-pop">
-            <HeroSlider
-              products={heroProducts}
-              settings={settings}
-              lang={lang}
-              onViewProduct={(slug) => navigate('product', slug)}
-              onQuickBuy={(prod, bundle, openCheckout) =>
-                addSelectionToCart({ product: prod, bundle, openCheckout })
-              }
-            />
-          </div>
-        );
+        return null;
 
       case 'trust_strip':
         return (
@@ -1158,19 +991,19 @@ export default function App() {
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-[#059669] sm:h-8 sm:w-8">
                   <ShieldCheck className="h-4 w-4" />
                 </span>
-                <span className="text-[11px] font-bold leading-tight text-[#0F172A] sm:hidden">Free COD</span>
-                <span className="hidden text-xs font-semibold leading-none text-[#0F172A] sm:inline">
+                <span className="text-[11px] font-bold leading-tight text-[#0A0A0A] sm:hidden">Free COD</span>
+                <span className="hidden text-xs font-semibold leading-none text-[#0A0A0A] sm:inline">
                   {settings.codBadgeText} · {formatAED(0)} fee
                 </span>
               </div>
               <div className="flex flex-col items-center justify-center gap-1 px-1 text-center sm:flex-row sm:gap-2.5">
-                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-[#1D4ED8] sm:h-8 sm:w-8">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#FAF9F6] text-[#F5B400] sm:h-8 sm:w-8">
                   <Truck className="h-4 w-4" />
                 </span>
-                <span className="text-[11px] font-bold leading-tight text-[#0F172A] sm:hidden">
+                <span className="text-[11px] font-bold leading-tight text-[#0A0A0A] sm:hidden">
                   {settings.shippingFeeFils === 0 ? 'Free Delivery' : formatAED(settings.shippingFeeFils)}
                 </span>
-                <span className="hidden text-xs font-semibold leading-none text-[#0F172A] sm:inline">
+                <span className="hidden text-xs font-semibold leading-none text-[#0A0A0A] sm:inline">
                   {settings.shippingFeeFils === 0
                     ? settings.freeDeliveryLabel
                     : `UAE Delivery (${formatAED(settings.shippingFeeFils)})`}
@@ -1180,8 +1013,8 @@ export default function App() {
                 <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-50 text-[#E11D48] sm:h-8 sm:w-8">
                   <Flame className="h-4 w-4" />
                 </span>
-                <span className="text-[11px] font-bold leading-tight text-[#0F172A] sm:hidden">Daily Deals</span>
-                <span className="hidden text-xs font-semibold leading-none text-[#0F172A] sm:inline">
+                <span className="text-[11px] font-bold leading-tight text-[#0A0A0A] sm:hidden">Daily Deals</span>
+                <span className="hidden text-xs font-semibold leading-none text-[#0A0A0A] sm:inline">
                   Multi-Buy Bundles &amp; Daily Deals
                 </span>
               </div>
@@ -1201,7 +1034,7 @@ export default function App() {
                 >
                   <div className="min-w-0 flex-1">
                     {b.badgeText && (
-                      <div className="inline-block rounded-md bg-blue-500/25 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-200 ring-1 ring-blue-400/35">
+                      <div className="inline-block rounded-md bg-[#FFC107]/25 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#FFF2C2] ring-1 ring-[#C084FC]/35">
                         {b.badgeText}
                       </div>
                     )}
@@ -1238,7 +1071,7 @@ export default function App() {
             {dealSections.map((sec: DealSection) => {
               if (sec.items.length === 0) return null;
               return (
-                <ScrollReveal key={sec.id} variant="up">
+                <Fragment key={sec.id}>
                 <section className="mx-auto max-w-6xl px-4 sm:px-6">
                   <div className="flex items-end justify-between gap-3">
                     <div className="min-w-0">
@@ -1246,7 +1079,7 @@ export default function App() {
                         <Flame className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
                         <span className="truncate">Limited Deals ({sec.items.length}/{sec.slotLimit})</span>
                       </div>
-                      <h2 className="mt-0.5 font-display text-2xl font-extrabold text-[#0F172A] sm:mt-1 sm:text-3xl">
+                      <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#0A0A0A] sm:mt-1 sm:text-3xl">
                         {sec.title}
                       </h2>
                       {sec.subtitle && <p className="mt-0.5 hidden text-sm text-[#475569] sm:block">{sec.subtitle}</p>}
@@ -1257,143 +1090,35 @@ export default function App() {
                     </div>
                   </div>
 
-                  <div className={`no-scrollbar -mx-4 mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 ${gridDesktopCols}`}>
+                  <div className="no-scrollbar -mx-4 mt-5 flex snap-x snap-mandatory gap-3.5 overflow-x-auto px-4 pb-3 sm:mx-0 sm:mt-6 sm:grid sm:grid-cols-2 sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0 lg:grid-cols-4">
                     {sec.items.map((item) => {
                       const prod = products.find((p) => p.id === item.productId);
                       if (!prod) return null;
-                      const justAdded = addedFeedbackKey === String(prod.id);
-                      const isWishlisted = wishlistIds.includes(prod.id);
-                      const dealLowStock = getLowStockLabel(prod);
                       return (
-                        <article
+                        <div
                           key={item.id}
-                          className="card-3d group flex w-[62vw] max-w-[238px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl ring-1 ring-rose-200/70 sm:w-auto sm:max-w-none"
+                          className="w-[62vw] max-w-[248px] shrink-0 snap-start sm:w-auto sm:max-w-none"
                         >
-                          <div className="relative">
-                            <button
-                              type="button"
-                              onClick={() => navigate('product', prod.slug)}
-                              className="stage-3d-pedestal flex aspect-square w-full items-center justify-center p-4 sm:p-5"
-                            >
-                              <span className="absolute left-2.5 top-2.5 z-10 rounded-md bg-[#E11D48] px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-white shadow-sm sm:left-3 sm:top-3 sm:px-2.5 sm:py-1 sm:text-[10px]">
-                                {item.badgeText || 'Deal'}
-                              </span>
-                              {dealLowStock && (
-                                <span className="absolute bottom-2.5 left-2.5 z-10 rounded-md bg-amber-500 px-2 py-0.5 text-[9px] font-bold text-white shadow-sm sm:text-[10px]">
-                                  {dealLowStock}
-                                </span>
-                              )}
-                              {item.productImage ? (
-                                <img
-                                  src={item.productImage}
-                                  alt={item.productTitle}
-                                  loading="lazy"
-                                  className="h-full w-full object-contain transition-transform duration-300 ease-out group-hover:-translate-y-1 group-hover:scale-105"
-                                  referrerPolicy="no-referrer"
-                                />
-                              ) : prod.foilIndex !== null ? (
-                                <span className={`foil-pack foil-f${prod.foilIndex} h-[80%]`} />
-                              ) : null}
-                            </button>
-                            <div className="absolute right-2 top-2 z-20 flex flex-col gap-1.5">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  toggleWishlist(prod.id);
-                                }}
-                                aria-label={isWishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/90 text-slate-600 shadow-sm hover:bg-white hover:text-rose-600"
-                              >
-                                <Heart className={`h-3.5 w-3.5 ${isWishlisted ? 'fill-rose-500 text-rose-500' : ''}`} />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setQuickViewProduct(prod);
-                                }}
-                                aria-label={`Quick view ${prod.title}`}
-                                className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/90 text-slate-600 shadow-sm hover:bg-white hover:text-[#1D4ED8]"
-                              >
-                                <Eye className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-1 flex-col p-3.5 sm:p-4">
-                            <button
-                              type="button"
-                              onClick={() => navigate('product', prod.slug)}
-                              className="line-clamp-2 text-left text-[13px] font-bold leading-snug text-[#0F172A] transition hover:text-[#1D4ED8] sm:text-[15px]"
-                            >
-                              {item.productTitle}
-                            </button>
-                            <div className="mt-1.5 flex flex-wrap items-baseline gap-1.5 sm:mt-2 sm:gap-2">
-                              <span className="tabular-nums text-[15px] font-extrabold text-[#E11D48] sm:text-lg">
-                                {formatAEDFull(item.finalDealPriceFils)}
-                              </span>
-                              {item.savingsFils > 0 && (
-                                <span className="tabular-nums text-[11px] text-[#94A3B8] line-through sm:text-xs">
-                                  {formatAEDFull(item.regularPriceFils)}
-                                </span>
-                              )}
-                            </div>
-                            {item.savingsFils > 0 && (
-                              <p className="mt-0.5 text-[10px] font-bold text-[#059669] sm:text-[11px]">
-                                Save {formatAEDFull(item.savingsFils)}
-                              </p>
-                            )}
-
-                            <div className="mt-auto flex gap-1.5 pt-3 sm:gap-2">
-                              <button
-                                type="button"
-                                disabled={!item.inStock}
-                                onClick={() =>
-                                  addSelectionToCart({
-                                    product: prod,
-                                    bundle: null,
-                                    openCheckout: false,
-                                  })
-                                }
-                                className={`flex h-9 flex-1 items-center justify-center gap-1 rounded-xl text-[11px] font-bold disabled:opacity-45 sm:h-10 sm:text-xs ${
-                                  justAdded ? 'btn-3d-emerald' : 'btn-3d'
-                                }`}
-                              >
-                                {justAdded ? (
-                                  <>
-                                    <Check className="h-3.5 w-3.5" /> {t('added')}
-                                  </>
-                                ) : (
-                                  <>
-                                    <ShoppingCart className="h-3.5 w-3.5" /> {t('addToCart')}
-                                  </>
-                                )}
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!item.inStock}
-                                onClick={() =>
-                                  addSelectionToCart({
-                                    product: prod,
-                                    bundle: null,
-                                    openCheckout: true,
-                                  })
-                                }
-                                title="Quick Buy COD"
-                                aria-label={`Buy ${item.productTitle} deal now`}
-                                className="btn-3d-soft flex h-9 w-9 shrink-0 items-center justify-center rounded-xl disabled:opacity-45 sm:h-10 sm:w-10"
-                              >
-                                <Zap className="h-3.5 w-3.5 text-[#1D4ED8]" />
-                              </button>
-                            </div>
-                          </div>
-                        </article>
+                          <FloatingProductCard
+                            product={prod}
+                            badgeOverride={item.badgeText || 'HOT DEAL'}
+                            isWishlisted={wishlistIds.includes(prod.id)}
+                            isCompared={compareIds.includes(prod.id)}
+                            justAdded={addedFeedbackKey === String(prod.id)}
+                            onOpenProduct={(slug) => navigate('product', slug)}
+                            onAddToCart={(p) =>
+                              addSelectionToCart({ product: p, bundle: null, openCheckout: false })
+                            }
+                            onToggleWishlist={toggleWishlist}
+                            onQuickView={(p) => setQuickViewProduct(p)}
+                            onToggleCompare={toggleCompare}
+                          />
+                        </div>
                       );
                     })}
                   </div>
                 </section>
-                </ScrollReveal>
+                </Fragment>
               );
             })}
           </div>
@@ -1401,15 +1126,15 @@ export default function App() {
 
       case 'categories':
         return (
-          <ScrollReveal key={id} variant="up">
+          <Fragment key={id}>
           <section id="collections" className="border-y border-slate-200/70 bg-white/70 py-9 sm:py-12">
             <div className="mx-auto max-w-6xl px-4 sm:px-6">
               <div className="flex items-end justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] sm:text-xs">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#B88400] sm:text-xs">
                     Browse Collections
                   </div>
-                  <h2 className="mt-0.5 font-display text-2xl font-extrabold text-[#0F172A] sm:mt-1 sm:text-3xl">
+                  <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#0A0A0A] sm:mt-1 sm:text-3xl">
                     Shop by Category
                   </h2>
                   <p className="mt-1 hidden text-sm text-[#475569] sm:block">
@@ -1443,7 +1168,7 @@ export default function App() {
                         type="button"
                         onClick={() => navigate('products', { category: cat.slug })}
                         className={`card-3d group flex w-[44vw] max-w-[180px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl text-left sm:w-auto sm:max-w-none ${
-                          active ? 'ring-2 ring-[#1D4ED8]' : ''
+                          active ? 'ring-2 ring-[#F5B400]' : ''
                         }`}
                       >
                         <div className="stage-3d-pedestal flex aspect-[4/3] w-full items-center justify-center overflow-hidden p-3.5 sm:p-5">
@@ -1456,15 +1181,15 @@ export default function App() {
                               referrerPolicy="no-referrer"
                             />
                           ) : (
-                            <div className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[#1D4ED8]/70 shadow-sm sm:h-16 sm:w-16">
+                            <div className="relative z-10 flex h-12 w-12 items-center justify-center rounded-2xl bg-white text-[#F5B400]/70 shadow-sm sm:h-16 sm:w-16">
                               <ShoppingBag className="h-6 w-6 sm:h-8 sm:w-8" />
                             </div>
                           )}
                           <span
                             className={`absolute right-2.5 top-2.5 z-10 rounded-md px-2 py-0.5 text-[10px] font-bold tabular-nums shadow-sm ${
                               active
-                                ? 'bg-[#1D4ED8] text-white'
-                                : 'bg-[#0F172A]/85 text-white'
+                                ? 'bg-[#FFC107] text-[#0A0A0A]'
+                                : 'bg-[#0A0A0A]/85 text-white'
                             }`}
                           >
                             {cat.productCount || 0}
@@ -1473,7 +1198,7 @@ export default function App() {
 
                         <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-4">
                           <div>
-                            <div className="truncate text-xs font-extrabold leading-snug text-[#0F172A] transition group-hover:text-[#1D4ED8] sm:whitespace-normal sm:text-base">
+                            <div className="truncate text-xs font-extrabold leading-snug text-[#0A0A0A] transition group-hover:text-[#B88400] sm:whitespace-normal sm:text-base">
                               {cat.name}
                             </div>
                             {cat.description && (
@@ -1482,7 +1207,7 @@ export default function App() {
                               </p>
                             )}
                           </div>
-                          <div className="mt-2.5 flex items-center gap-1 text-[11px] font-bold text-[#1D4ED8]">
+                          <div className="mt-2.5 flex items-center gap-1 text-[11px] font-bold text-[#B88400]">
                             <span>{active ? 'Selected' : 'Explore'}</span>
                             <span className="transition-transform group-hover:translate-x-1">→</span>
                           </div>
@@ -1494,21 +1219,21 @@ export default function App() {
               )}
             </div>
           </section>
-          </ScrollReveal>
+          </Fragment>
         );
 
       case 'featured_products': {
         const previewProducts = products.slice(0, 8);
         const useMobileCarousel = mobileCatalogMode === 'swipe';
         return (
-          <ScrollReveal key={id} variant="up">
+          <Fragment key={id}>
           <section id="featured" className="mx-auto max-w-6xl px-4 py-9 sm:px-6 sm:py-12">
             <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
               <div className="min-w-0">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] sm:text-xs">
+                <div className="text-[11px] font-bold uppercase tracking-wider text-[#B88400] sm:text-xs">
                   Top Picks
                 </div>
-                <h2 className="mt-0.5 font-display text-2xl font-extrabold text-[#0F172A] sm:mt-1 sm:text-3xl">
+                <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#0A0A0A] sm:mt-1 sm:text-3xl">
                   Featured Products
                 </h2>
                 <p className="mt-0.5 text-xs text-[#475569] sm:mt-1 sm:text-sm">
@@ -1571,23 +1296,23 @@ export default function App() {
               </div>
             )}
           </section>
-          </ScrollReveal>
+          </Fragment>
         );
       }
 
       case 'best_sellers':
         if (searchQuery.trim() || bestSellers.length === 0) return null;
         return (
-          <ScrollReveal key={id} variant="up">
+          <Fragment key={id}>
           <section className="border-t border-slate-200/70 bg-white/65 py-9 sm:py-12">
             <div className="mx-auto max-w-6xl px-4 sm:px-6">
               <div className="flex items-end justify-between gap-2">
                 <div>
-                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] sm:text-xs">
+                  <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#B88400] sm:text-xs">
                     <TrendingUp className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                     {t('customerFavourites')}
                   </div>
-                  <h2 className="mt-0.5 font-display text-2xl font-extrabold text-[#0F172A] sm:mt-1 sm:text-3xl">
+                  <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#0A0A0A] sm:mt-1 sm:text-3xl">
                     {t('bestSellers')}
                   </h2>
                 </div>
@@ -1598,21 +1323,21 @@ export default function App() {
               </div>
             </div>
           </section>
-          </ScrollReveal>
+          </Fragment>
         );
 
       case 'new_arrivals':
         if (searchQuery.trim() || newArrivals.length === 0) return null;
         return (
-          <ScrollReveal key={id} variant="up">
+          <Fragment key={id}>
           <section className="mx-auto max-w-6xl px-4 py-9 sm:px-6 sm:py-12">
             <div className="flex items-end justify-between gap-2">
               <div>
-                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#1D4ED8] sm:text-xs">
+                <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#B88400] sm:text-xs">
                   <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
                   {t('justAdded')}
                 </div>
-                <h2 className="mt-0.5 font-display text-2xl font-extrabold text-[#0F172A] sm:mt-1 sm:text-3xl">
+                <h2 className="mt-0.5 font-editorial text-2xl font-bold text-[#0A0A0A] sm:mt-1 sm:text-3xl">
                   {t('newArrivals')}
                 </h2>
               </div>
@@ -1622,16 +1347,16 @@ export default function App() {
               {newArrivals.map((p) => renderProductCard(p, 'NEW', true))}
             </div>
           </section>
-          </ScrollReveal>
+          </Fragment>
         );
 
       case 'story':
         return (
-          <ScrollReveal key={id} variant="scale">
+          <Fragment key={id}>
           <section id="story" className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
             <div className="dark-card-3d grid grid-cols-1 items-center gap-6 overflow-hidden rounded-3xl p-6 text-white sm:p-9 md:grid-cols-12 md:gap-8 md:p-11">
               <div className="md:col-span-7">
-                <div className="text-[11px] font-bold uppercase tracking-widest text-blue-300 sm:text-xs">
+                <div className="text-[11px] font-bold uppercase tracking-widest text-[#FFE07A] sm:text-xs">
                   Why Shop With {settings.storeName}
                 </div>
                 <h2
@@ -1656,7 +1381,7 @@ export default function App() {
                     className="rounded-2xl border border-white/15 bg-white/[0.08] p-4 text-center shadow-[inset_0_1px_0_rgba(255,255,255,0.2)] backdrop-blur-sm"
                   >
                     <div className="font-display text-2xl font-extrabold text-white">{stat.value}</div>
-                    <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-blue-200/85">
+                    <div className="mt-0.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-200">
                       {stat.label}
                     </div>
                   </div>
@@ -1664,16 +1389,16 @@ export default function App() {
               </div>
             </div>
           </section>
-          </ScrollReveal>
+          </Fragment>
         );
 
       case 'cod_guarantee':
         return (
-          <ScrollReveal key={id} variant="scale">
+          <Fragment key={id}>
           <section className="mx-auto max-w-6xl px-4 pb-12 pt-3 sm:px-6 sm:pb-16 sm:pt-4">
             <div className="panel-3d flex flex-col items-center justify-between gap-4 rounded-3xl p-6 text-center sm:flex-row sm:p-8 sm:text-left">
               <div>
-                <h3 className="font-display text-xl font-extrabold text-[#0F172A] sm:text-2xl">
+                <h3 className="font-display text-xl font-extrabold text-[#0A0A0A] sm:text-2xl">
                   Already Ordered? Track It Live.
                 </h3>
                 <p className="mt-1 text-xs text-[#475569] sm:text-sm">
@@ -1690,7 +1415,7 @@ export default function App() {
               </button>
             </div>
           </section>
-          </ScrollReveal>
+          </Fragment>
         );
 
       default:
@@ -1701,67 +1426,90 @@ export default function App() {
   const waUrl = settings.whatsapp.enabled
     ? buildWhatsAppUrl(settings.whatsapp.phone, settings.whatsapp.defaultMessage)
     : null;
+  const homepageContent = resolveHomepageContent(settings);
+  const socialLinks = resolveSocialLinks(settings);
+  const policyPages = resolvePolicyPages(settings);
+
+  const handleBannerCta = (ctaLink: string) => {
+    const clean = (ctaLink || '').trim();
+    if (clean.startsWith('http://') || clean.startsWith('https://')) {
+      window.location.assign(clean);
+      return;
+    }
+    if (clean === '#featured-products') {
+      document.getElementById('featured-products')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (clean === '#shop-by-collection' || clean === '#collections') {
+      document.getElementById('shop-by-collection')?.scrollIntoView({ behavior: 'smooth' });
+      return;
+    }
+    if (clean.startsWith('/products?category=')) {
+      const catSlug = clean.slice('/products?category='.length).split('&')[0]?.trim();
+      if (catSlug) {
+        navigate('products', { category: decodeURIComponent(catSlug) });
+        return;
+      }
+    }
+    navigate('products', { category: 'all' });
+  };
 
   return (
-    <div className="storefront-shell flex min-h-screen flex-col overflow-x-hidden bg-[#F4F6FA] text-[#0F172A] transition-colors duration-300">
-      {/* Luxury Grand Opening Split Gate (once per session, Admin-toggleable) */}
-      <OpeningGate
-        storeName={settings.storeName}
-        logoUrl={settings.logoUrl}
-        enabled={settings.openingGateEnabled !== false}
-      />
+    <div className="storefront-shell flex min-h-screen flex-col overflow-x-hidden bg-white text-[#0A0A0A]">
+      {/* Slim Luxury Jet-Black Announcement Bar with Gold & Red Highlights */}
+      <AnnouncementBar categoryCount={categories.length} />
 
-      {/* Sleek Top Scroll Progress Bar */}
-      <ScrollProgressBar />
-
-      {/* Announcement Bar */}
-      {settings.announcementEnabled && settings.announcementText && (
-        <div className="bg-[#0B132B] px-3 py-1.5 text-center text-[11px] font-semibold leading-snug text-blue-100 sm:px-4 sm:text-xs">
-          {settings.announcementText}
-        </div>
-      )}
-
-      {/* Light Frosted Glass Header (NO Admin button here!) */}
-      <header className="glass-header sticky top-0 z-40 text-[#0F172A]">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:gap-4 sm:px-6">
+      {/* Clean White Sticky Header with Gold Active Pill */}
+      <header className="glass-header sticky top-0 z-40 text-[#0A0A0A]">
+        <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-1.5 px-3 sm:h-16 sm:gap-4 sm:px-6">
           {/* Brand Logo */}
           <button
             type="button"
             onClick={() => navigate('home')}
-            className="flex shrink-0 items-center gap-2 whitespace-nowrap focus:outline-none"
+            className="flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap focus:outline-none sm:shrink-0 sm:gap-2"
           >
             {settings.logoUrl ? (
-              <img src={settings.logoUrl} alt={settings.storeName} className="h-8 w-auto object-contain sm:h-9" referrerPolicy="no-referrer" />
+              <img src={settings.logoUrl} alt={settings.storeName} className="h-7 w-auto max-w-[140px] object-contain sm:h-9 sm:max-w-none" referrerPolicy="no-referrer" />
             ) : (
-              <span className="font-logo text-lg font-extrabold tracking-tight text-[#0F172A] sm:text-xl lg:text-2xl">
-                {settings.storeName.includes('.') ? (
-                  <>
-                    {settings.storeName.split('.')[0]}
-                    <span className="text-[#1D4ED8]">.{settings.storeName.split('.').slice(1).join('.')}</span>
-                  </>
-                ) : (
-                  settings.storeName
-                )}
+              <span className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0A0A0A] text-[#FFC107] shadow-sm sm:h-9 sm:w-9">
+                  <ShoppingBag className="h-4 w-4 sm:h-5 sm:w-5" />
+                </span>
+                <span className="font-logo truncate text-[13px] font-extrabold leading-none tracking-tight text-[#0A0A0A] sm:text-lg lg:text-xl">
+                  {settings.storeName.includes('.') ? (
+                    <>
+                      {settings.storeName.split('.')[0]}
+                      <span className="text-[#F5B400]">.{settings.storeName.split('.').slice(1).join('.')}</span>
+                    </>
+                  ) : (
+                    settings.storeName
+                  )}
+                </span>
               </span>
             )}
           </button>
 
-          {/* Navigation + Search (Home, All Products, All Categories dropdown, Track Order) */}
-          <div className="hidden flex-1 items-center justify-center gap-5 md:flex lg:gap-6">
+          {/* Navigation (Gold Home pill, All Products, All Collections dropdown, Track Order) */}
+          <div className="hidden flex-1 items-center justify-center gap-4 md:flex lg:gap-6">
             <button
               type="button"
               onClick={() => navigate('home')}
-              className={`whitespace-nowrap text-xs font-semibold transition hover:text-[#1D4ED8] lg:text-sm ${
-                view === 'home' ? 'font-bold text-[#1D4ED8]' : 'text-[#334155]'
+              className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-extrabold transition lg:text-sm ${
+                view === 'home'
+                  ? 'bg-[#FFC107] text-[#0A0A0A] shadow-xs'
+                  : 'text-[#18181B] hover:bg-[#FFF8DC] hover:text-[#0A0A0A]'
               }`}
             >
+              <Home className="h-3.5 w-3.5" />
               {t('home')}
             </button>
             <button
               type="button"
               onClick={() => navigate('products', { category: 'all' })}
-              className={`whitespace-nowrap text-xs font-semibold transition hover:text-[#1D4ED8] lg:text-sm ${
-                view === 'products' && selectedCategory === 'all' ? 'font-bold text-[#1D4ED8]' : 'text-[#334155]'
+              className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-bold transition lg:text-sm ${
+                view === 'products' && selectedCategory === 'all'
+                  ? 'bg-[#FFC107] text-[#0A0A0A]'
+                  : 'text-[#18181B] hover:bg-[#FFF8DC]'
               }`}
             >
               {t('allProducts')}
@@ -1778,9 +1526,9 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigate('categories')}
-                  className={`whitespace-nowrap text-xs font-semibold transition hover:text-[#1D4ED8] lg:text-sm ${
+                  className={`whitespace-nowrap text-xs font-semibold transition hover:text-[#B88400] lg:text-sm ${
                     view === 'categories' || (view === 'products' && selectedCategory !== 'all')
-                      ? 'font-bold text-[#1D4ED8]'
+                      ? 'font-bold text-[#B88400]'
                       : 'text-[#334155]'
                   }`}
                 >
@@ -1791,11 +1539,11 @@ export default function App() {
                   aria-label="Toggle categories menu"
                   aria-expanded={categoriesDropdownOpen}
                   onClick={() => setCategoriesDropdownOpen((v) => !v)}
-                  className="ml-0.5 flex h-6 w-5 items-center justify-center text-[#64748B] transition hover:text-[#1D4ED8]"
+                  className="ml-0.5 flex h-6 w-5 items-center justify-center text-[#64748B] transition hover:text-[#B88400]"
                 >
                   <ChevronDown
                     className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                      categoriesDropdownOpen ? 'rotate-180 text-[#1D4ED8]' : ''
+                      categoriesDropdownOpen ? 'rotate-180 text-[#F5B400]' : ''
                     }`}
                   />
                 </button>
@@ -1803,34 +1551,50 @@ export default function App() {
 
               {categoriesDropdownOpen && (
                 <div className="absolute left-0 top-full z-50 pt-2">
-                  <div className="panel-3d w-64 overflow-hidden rounded-2xl text-[#0F172A]">
+                  <div className="panel-3d w-[440px] overflow-hidden rounded-2xl text-[#0A0A0A] shadow-2xl">
                     <button
                       type="button"
                       onClick={() => navigate('categories')}
-                      className="flex w-full items-center justify-between border-b border-slate-200/70 bg-slate-50 px-4 py-2.5 text-left text-xs font-bold text-[#0F172A] transition hover:bg-blue-50 hover:text-[#1D4ED8]"
+                      className="flex w-full items-center justify-between border-b border-black/8 bg-[#FAF9F6] px-4 py-3 text-left text-xs font-extrabold text-[#0A0A0A] transition hover:bg-[#FFF8DC]"
                     >
-                      <span>View All Categories</span>
-                      <ChevronRight className="h-3.5 w-3.5" />
+                      <span>Explore All Collections ({categories.length})</span>
+                      <ChevronRight className="h-3.5 w-3.5 text-[#B88400]" />
                     </button>
-                    <div className="max-h-72 overflow-y-auto py-1">
+                    <div className="grid max-h-80 grid-cols-2 gap-1 overflow-y-auto p-2">
                       {categories.length === 0 ? (
-                        <div className="px-4 py-3 text-xs text-[#64748B]">No categories yet</div>
+                        <div className="col-span-2 px-4 py-3 text-xs text-[#64748B]">No categories yet</div>
                       ) : (
                         categories.map((cat) => (
                           <button
                             key={cat.id}
                             type="button"
                             onClick={() => navigate('products', { category: cat.slug })}
-                            className={`flex w-full items-center justify-between gap-2 px-4 py-2.5 text-left text-sm font-medium transition hover:bg-blue-50/70 ${
+                            className={`flex items-center gap-2.5 rounded-xl p-2 text-left transition hover:bg-[#FFF8DC] ${
                               selectedCategory === cat.slug && view === 'products'
-                                ? 'bg-blue-50 font-bold text-[#1D4ED8]'
-                                : 'text-[#0F172A]'
+                                ? 'bg-[#FFF8DC] ring-1 ring-[#FFC107]'
+                                : ''
                             }`}
                           >
-                            <span className="truncate">{cat.name}</span>
-                            <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-[#475569] tabular-nums">
-                              {cat.productCount || 0}
-                            </span>
+                            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-[#F5F5F3] ring-1 ring-black/6">
+                              {cat.imageUrl ? (
+                                <img
+                                  src={cat.imageUrl}
+                                  alt={cat.name}
+                                  className="h-full w-full object-cover"
+                                  referrerPolicy="no-referrer"
+                                />
+                              ) : (
+                                <span className="flex h-full w-full items-center justify-center text-[#B88400]">
+                                  <ShoppingBag className="h-4 w-4" />
+                                </span>
+                              )}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-bold text-[#0A0A0A]">{cat.name}</div>
+                              <div className="text-[10px] font-medium text-[#71717A] tabular-nums">
+                                {cat.productCount || 0} items
+                              </div>
+                            </div>
                           </button>
                         ))
                       )}
@@ -1843,7 +1607,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTrackingOpen(true)}
-              className="whitespace-nowrap text-xs font-semibold text-[#334155] transition hover:text-[#1D4ED8] lg:text-sm"
+              className="whitespace-nowrap text-xs font-semibold text-[#334155] transition hover:text-[#B88400] lg:text-sm"
             >
               {t('trackOrder')}
             </button>
@@ -1867,13 +1631,13 @@ export default function App() {
                   }
                 }}
                 placeholder={t('searchPlaceholder')}
-                className="h-9 w-full rounded-xl border border-slate-200 bg-[#F1F5F9] pl-9 pr-3 text-xs font-medium text-[#0F172A] outline-none transition placeholder:text-[#64748B] focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/15"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-[#F1F5F9] pl-9 pr-3 text-xs font-medium text-[#0A0A0A] outline-none transition placeholder:text-[#64748B] focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/15"
               />
               {renderLiveSearchDropdown(false)}
             </div>
           </div>
 
-          <div className="flex shrink-0 items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {/* Multi-Language Switcher (EN / AR RTL / UR RTL / HI / FR / ES) */}
             <div ref={langMenuRef} className="relative">
               <button
@@ -1881,14 +1645,14 @@ export default function App() {
                 onClick={() => setLangMenuOpen((v) => !v)}
                 aria-label="Change language"
                 aria-expanded={langMenuOpen}
-                className="btn-3d-soft inline-flex h-9 shrink-0 items-center gap-1 rounded-xl px-2.5 text-xs font-bold sm:h-10 sm:px-3"
+                className="btn-3d-soft inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2 text-[10px] font-bold sm:h-10 sm:px-3 sm:text-xs"
               >
-                <Globe className="h-3.5 w-3.5 text-[#1D4ED8]" />
+                <Globe className="h-3.5 w-3.5 text-[#F5B400]" />
                 <span className="uppercase">{lang}</span>
-                <ChevronDown className={`h-3 w-3 transition-transform ${langMenuOpen ? 'rotate-180' : ''}`} />
+                <ChevronDown className={`hidden h-3 w-3 transition-transform sm:block ${langMenuOpen ? 'rotate-180' : ''}`} />
               </button>
               {langMenuOpen && (
-                <div className="panel-3d absolute end-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-2xl p-1 text-[#0F172A] shadow-xl">
+                <div className="panel-3d absolute end-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-2xl p-1 text-[#0A0A0A] shadow-xl">
                   {STORE_LANGUAGES.map((opt) => (
                     <button
                       key={opt.code}
@@ -1897,8 +1661,8 @@ export default function App() {
                         setLang(opt.code);
                         setLangMenuOpen(false);
                       }}
-                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-xs font-semibold transition hover:bg-blue-50 ${
-                        lang === opt.code ? 'bg-blue-50 font-bold text-[#1D4ED8]' : 'text-[#0F172A]'
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-xs font-semibold transition hover:bg-[#FAF9F6] ${
+                        lang === opt.code ? 'bg-[#FAF9F6] font-bold text-[#B88400]' : 'text-[#0A0A0A]'
                       }`}
                     >
                       <span>{opt.nativeLabel}</span>
@@ -1915,26 +1679,27 @@ export default function App() {
               onClick={() => setWishlistOpen(true)}
               aria-label="Open wishlist"
               title="Saved Wishlist"
-              className="btn-3d-soft relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10"
+              className="btn-3d-soft relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10"
             >
-              <Heart className={`h-4 w-4 ${wishlistIds.length > 0 ? 'fill-rose-500 text-rose-500' : 'text-[#475569]'}`} />
+              <Heart className={`h-4 w-4 ${wishlistIds.length > 0 ? 'fill-[#DC2626] text-[#DC2626]' : 'text-[#3F3F46]'}`} />
               {wishlistIds.length > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-rose-500 px-1 text-[9px] font-bold text-white tabular-nums">
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-bold text-white tabular-nums">
                   {wishlistIds.length}
                 </span>
               )}
             </button>
 
-            {/* Cart Button ONLY (no Admin button in header!) */}
+            {/* Cart Button with Crisp Red Highlight Badge (compact icon circle on mobile, full pill on sm+) */}
             <button
               type="button"
               onClick={() => setCheckoutOpen(true)}
-              className="btn-3d inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-3.5 text-xs font-bold sm:h-10 sm:gap-2 sm:px-4 sm:text-sm"
+              aria-label={`${t('cart')} (${cartCount})`}
+              className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#0A0A0A] text-xs font-bold text-white shadow-sm transition hover:bg-[#222222] sm:h-10 sm:w-auto sm:gap-2 sm:px-4 sm:text-sm"
             >
-              <ShoppingBag className="h-4 w-4" />
+              <ShoppingBag className="h-4 w-4 text-[#FFC107]" />
               <span className="hidden sm:inline">{t('cart')}</span>
               <span
-                className={`inline-flex h-5 min-w-[20px] items-center justify-center rounded-md bg-white/20 px-1.5 text-[11px] font-bold text-white tabular-nums ${
+                className={`absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-black text-white tabular-nums sm:static sm:h-5 sm:min-w-[20px] sm:px-1.5 sm:text-[10px] ${
                   cartBump ? 'cart-badge-bounce' : ''
                 }`}
               >
@@ -1965,7 +1730,7 @@ export default function App() {
                 }
               }}
               placeholder={t('searchPlaceholder')}
-              className="h-9 w-full rounded-xl border border-slate-200 bg-[#F1F5F9] pl-9 pr-3 text-xs font-medium text-[#0F172A] outline-none placeholder:text-[#64748B] focus:border-[#1D4ED8] focus:bg-white"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-[#F1F5F9] pl-9 pr-3 text-xs font-medium text-[#0A0A0A] outline-none placeholder:text-[#64748B] focus:border-[#F5B400] focus:bg-white"
             />
             {renderLiveSearchDropdown(true)}
           </div>
@@ -1973,15 +1738,15 @@ export default function App() {
             <button
               type="button"
               onClick={() => navigate('home')}
-              className={`shrink-0 whitespace-nowrap hover:text-[#1D4ED8] ${view === 'home' ? 'font-bold text-[#1D4ED8]' : ''}`}
+              className={`shrink-0 whitespace-nowrap hover:text-[#B88400] ${view === 'home' ? 'font-bold text-[#B88400]' : ''}`}
             >
               {t('home')}
             </button>
             <button
               type="button"
               onClick={() => navigate('products', { category: 'all' })}
-              className={`shrink-0 whitespace-nowrap hover:text-[#1D4ED8] ${
-                view === 'products' && selectedCategory === 'all' ? 'font-bold text-[#1D4ED8]' : ''
+              className={`shrink-0 whitespace-nowrap hover:text-[#B88400] ${
+                view === 'products' && selectedCategory === 'all' ? 'font-bold text-[#B88400]' : ''
               }`}
             >
               {t('allProducts')}
@@ -1990,9 +1755,9 @@ export default function App() {
               type="button"
               onClick={() => setMobileCategoriesOpen((v) => !v)}
               aria-expanded={mobileCategoriesOpen}
-              className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap hover:text-[#1D4ED8] ${
+              className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap hover:text-[#B88400] ${
                 view === 'categories' || (view === 'products' && selectedCategory !== 'all') || mobileCategoriesOpen
-                  ? 'font-bold text-[#1D4ED8]'
+                  ? 'font-bold text-[#B88400]'
                   : ''
               }`}
             >
@@ -2002,7 +1767,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTrackingOpen(true)}
-              className="shrink-0 whitespace-nowrap hover:text-[#1D4ED8]"
+              className="shrink-0 whitespace-nowrap hover:text-[#B88400]"
             >
               {t('trackOrder')}
             </button>
@@ -2010,11 +1775,11 @@ export default function App() {
 
           {/* Mobile Categories Dropdown Panel */}
           {mobileCategoriesOpen && (
-            <div className="panel-3d absolute left-3 right-3 top-full z-50 mt-1 overflow-hidden rounded-2xl text-[#0F172A]">
+            <div className="panel-3d absolute left-3 right-3 top-full z-50 mt-1 overflow-hidden rounded-2xl text-[#0A0A0A]">
               <button
                 type="button"
                 onClick={() => navigate('categories')}
-                className="flex w-full items-center justify-between border-b border-slate-200/70 bg-blue-50 px-4 py-2.5 text-left text-xs font-bold text-[#1D4ED8]"
+                className="flex w-full items-center justify-between border-b border-slate-200/70 bg-[#FAF9F6] px-4 py-2.5 text-left text-xs font-bold text-[#B88400]"
               >
                 <span>Open All Categories Page</span>
                 <ChevronRight className="h-4 w-4" />
@@ -2027,8 +1792,8 @@ export default function App() {
                     onClick={() => navigate('products', { category: cat.slug })}
                     className={`flex w-full items-center justify-between px-4 py-2.5 text-left text-xs font-semibold ${
                       selectedCategory === cat.slug && view === 'products'
-                        ? 'bg-blue-50 font-bold text-[#1D4ED8]'
-                        : 'text-[#0F172A]'
+                        ? 'bg-[#FAF9F6] font-bold text-[#B88400]'
+                        : 'text-[#0A0A0A]'
                     }`}
                   >
                     <span className="truncate">{cat.name}</span>
@@ -2066,6 +1831,8 @@ export default function App() {
               settings={settings}
               isWishlisted={wishlistIds.includes(activeProduct.id)}
               isCompared={compareIds.includes(activeProduct.id)}
+              wishlistIds={wishlistIds}
+              compareIds={compareIds}
               onToggleWishlist={toggleWishlist}
               onToggleCompare={toggleCompare}
               onBack={() => navigate('products', { category: 'all' })}
@@ -2076,232 +1843,403 @@ export default function App() {
           </>
         ) : view === 'product' ? (
           <div className="mx-auto max-w-2xl px-4 py-20 text-center">
-            <h1 className="font-display text-3xl font-extrabold text-[#0F172A]">Product not found</h1>
+            <h1 className="font-editorial text-3xl font-bold text-[#0A0A0A]">Product not found</h1>
             <button type="button" onClick={() => navigate('products', { category: 'all' })} className="btn-3d mt-5 rounded-xl px-6 py-2.5 text-sm font-bold">
               Browse All Products
             </button>
           </div>
         ) : view === 'products' ? (
-          <section className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
+          <section className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-10">
             {/* Breadcrumb */}
-            <nav className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#64748B]">
-              <button type="button" onClick={() => navigate('home')} className="hover:text-[#1D4ED8]">
+            <nav className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#52525B]">
+              <button type="button" onClick={() => navigate('home')} className="hover:text-[#B88400]">
                 Home
               </button>
               <ChevronRight className="h-3.5 w-3.5" />
               <button
                 type="button"
                 onClick={() => navigate('products', { category: 'all' })}
-                className={selectedCategory === 'all' ? 'font-bold text-[#0F172A]' : 'hover:text-[#1D4ED8]'}
+                className={selectedCategory === 'all' ? 'font-bold text-[#0A0A0A]' : 'hover:text-[#B88400]'}
               >
                 All Products
               </button>
               {currentCategoryObj && (
                 <>
                   <ChevronRight className="h-3.5 w-3.5" />
-                  <span className="font-bold text-[#0F172A]">{currentCategoryObj.name}</span>
+                  <span className="font-bold text-[#0A0A0A]">{currentCategoryObj.name}</span>
                 </>
               )}
             </nav>
 
             {/* Page Title */}
-            <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0F172A] sm:text-4xl">
+                <h1 className="font-editorial text-3xl font-bold tracking-tight text-[#0A0A0A] sm:text-4xl lg:text-[2.6rem]">
                   {currentCategoryObj ? currentCategoryObj.name : 'All Products'}
                 </h1>
-                <p className="mt-1 text-xs text-[#475569] sm:text-sm">
+                <p className="mt-1.5 max-w-2xl text-xs text-[#52525B] sm:text-sm">
                   {currentCategoryObj?.description ||
-                    'Browse our complete store catalog. Filter by category or AED price range — FREE Cash on Delivery across the UAE.'}
+                    'Explore our full UAE catalog with live price filtering and Cash on Delivery across all 7 Emirates.'}
                 </p>
               </div>
-              <div className="panel-3d inline-flex shrink-0 items-center self-start rounded-xl px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] tabular-nums sm:self-auto">
-                {filteredProducts.length} {filteredProducts.length === 1 ? 'Product' : 'Products'} Found
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setMobileFiltersOpen((v) => !v)}
+                  className="inline-flex h-10 items-center gap-2 rounded-full border border-[#F5B400]/25 bg-white px-4 text-xs font-bold text-[#0A0A0A] shadow-xs lg:hidden"
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#F5B400]" />
+                  <span>{mobileFiltersOpen ? 'Hide Filters' : 'Filters'}</span>
+                </button>
+                <div className="inline-flex h-10 shrink-0 items-center rounded-full bg-[#FFF8DC] px-4 text-xs font-extrabold text-[#0A0A0A] tabular-nums">
+                  {filteredProducts.length} {filteredProducts.length === 1 ? 'Product' : 'Products'}
+                </div>
               </div>
             </div>
 
-            {/* Category filter chips */}
-            <div className="no-scrollbar -mx-4 mt-5 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:flex-wrap sm:px-0">
-              <button
-                type="button"
-                onClick={() => navigate('products', { category: 'all' })}
-                className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                  selectedCategory === 'all'
-                    ? 'btn-3d'
-                    : 'btn-3d-soft'
-                }`}
+            {/* Modern 2-Column Layout: Sticky Left Sidebar Filter + Floating Product Grid */}
+            <div className="mt-7 flex flex-col gap-7 lg:flex-row lg:items-start lg:gap-8">
+              {/* LEFT SIDEBAR: Branded Filter Studio */}
+              <aside
+                className={`${
+                  mobileFiltersOpen ? 'block' : 'hidden'
+                } w-full shrink-0 lg:sticky lg:top-24 lg:block lg:w-[290px]`}
               >
-                All ({products.length})
-              </button>
-              {categories.map((cat) => (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => navigate('products', { category: cat.slug })}
-                  className={`shrink-0 rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
-                    selectedCategory === cat.slug
-                      ? 'btn-3d'
-                      : 'btn-3d-soft'
-                  }`}
-                >
-                  {cat.name} ({cat.productCount || 0})
-                </button>
-              ))}
-            </div>
+                <div className="space-y-6 rounded-[24px] bg-white p-5 shadow-[0_14px_34px_-22px_rgba(0,0,0,0.28)] ring-1 ring-[#F5B400]/12">
+                  {/* Sidebar Header */}
+                  <div className="flex items-center justify-between border-b border-[#F5B400]/12 pb-3.5">
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#FFF8DC] text-[#F5B400]">
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-sm font-extrabold text-[#0A0A0A]">Filters</span>
+                    </div>
+                    {(searchQuery.trim() ||
+                      selectedCategory !== 'all' ||
+                      minPriceInput.trim() ||
+                      maxPriceInput.trim() ||
+                      onlyOnSale ||
+                      onlyInStock) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetAllFilters();
+                          setVisibleCount(9);
+                        }}
+                        className="text-[11px] font-bold text-[#B88400] hover:underline"
+                      >
+                        Reset All
+                      </button>
+                    )}
+                  </div>
 
-            {/* Modern Elevated Filter Panel: Dual-Handle Price Slider, Search, Sale, Sort */}
-            <div className="panel-3d mt-4 rounded-2xl p-4 sm:p-5">
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:items-center">
-                {/* Modern Dual-Handle Price Range Slider */}
-                <div className="lg:col-span-6">
-                  <PriceRangeSlider
-                    maxCatalogPrice={
-                      products.length > 0
-                        ? Math.max(...products.map((p) => p.regularPriceFils / 100), 100)
-                        : 250
-                    }
-                    minValue={minPriceFils !== null ? Math.round(minPriceFils / 100) : null}
-                    maxValue={maxPriceFils !== null ? Math.round(maxPriceFils / 100) : null}
-                    resultCount={filteredProducts.length}
-                    label={t('priceRange')}
-                    onChange={(nextMin, nextMax) => {
-                      setMinPriceInput(nextMin !== null ? String(nextMin) : '');
-                      setMaxPriceInput(nextMax !== null ? String(nextMax) : '');
-                      setVisibleCount(8);
-                    }}
-                  />
-                </div>
-
-                {/* Search + Sale Toggle + Sort + Clear */}
-                <div className="space-y-2.5 lg:col-span-6">
+                  {/* Keyword Search */}
                   <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
                     <input
                       id="catalog-search"
                       type="search"
                       value={searchQuery}
                       onChange={(e) => {
                         setSearchQuery(e.target.value);
-                        setVisibleCount(8);
+                        setVisibleCount(9);
                       }}
-                      placeholder="Filter by keyword..."
-                      className="h-10 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] pl-9 pr-3 text-xs font-semibold text-[#0F172A] outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                      placeholder="Search products..."
+                      className="h-10 w-full rounded-xl border border-[#F5B400]/20 bg-[#FAF9F6] pl-9 pr-3 text-xs font-semibold text-[#0A0A0A] outline-none transition placeholder:text-[#71717A] focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/15"
                     />
                   </div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setOnlyOnSale((v) => !v);
-                        setVisibleCount(8);
+
+                  {/* Live Histogram Price Range Filter */}
+                  <div className="border-t border-[#F5B400]/10 pt-5">
+                    <PriceRangeSlider
+                      maxCatalogPrice={
+                        products.length > 0
+                          ? Math.max(...products.map((p) => p.regularPriceFils / 100), 100)
+                          : 250
+                      }
+                      allPrices={products.map((p) => p.effectivePriceFils / 100)}
+                      minValue={minPriceFils !== null ? Math.round(minPriceFils / 100) : null}
+                      maxValue={maxPriceFils !== null ? Math.round(maxPriceFils / 100) : null}
+                      resultCount={filteredProducts.length}
+                      label={t('priceRange')}
+                      onChange={(nextMin, nextMax) => {
+                        setMinPriceInput(nextMin !== null ? String(nextMin) : '');
+                        setMaxPriceInput(nextMax !== null ? String(nextMax) : '');
+                        setVisibleCount(9);
                       }}
-                      className={`h-9 shrink-0 rounded-xl px-3.5 text-xs font-bold transition ${
-                        onlyOnSale
-                          ? 'bg-[#E11D48] text-white shadow-sm'
-                          : 'btn-3d-soft'
-                      }`}
-                    >
-                      On Sale
-                    </button>
+                    />
+                  </div>
+
+                  {/* Categories List with Item Counts */}
+                  <div className="border-t border-[#F5B400]/10 pt-5">
+                    <h3 className="mb-2.5 text-xs font-extrabold text-[#0A0A0A]">Collections</h3>
+                    <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigate('products', { category: 'all' });
+                          setVisibleCount(9);
+                        }}
+                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
+                          selectedCategory === 'all'
+                            ? 'bg-[#FFC107] text-[#0A0A0A] shadow-xs'
+                            : 'text-[#0A0A0A] hover:bg-[#FFF8DC]'
+                        }`}
+                      >
+                        <span className="truncate">All Collections</span>
+                        <span
+                          className={`tabular-nums text-[10px] font-bold ${
+                            selectedCategory === 'all' ? 'text-[#0A0A0A]/70' : 'text-[#52525B]'
+                          }`}
+                        >
+                          {products.length}
+                        </span>
+                      </button>
+                      {categories.map((cat) => {
+                        const active = selectedCategory === cat.slug;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => {
+                              navigate('products', { category: cat.slug });
+                              setVisibleCount(9);
+                            }}
+                            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
+                              active
+                                ? 'bg-[#FFC107] text-[#0A0A0A] shadow-xs'
+                                : 'text-[#0A0A0A] hover:bg-[#FFF8DC]'
+                            }`}
+                          >
+                            <span className="truncate">{cat.name}</span>
+                            <span
+                              className={`tabular-nums text-[10px] font-bold ${
+                                active ? 'text-[#0A0A0A]/70' : 'text-[#52525B]'
+                              }`}
+                            >
+                              {cat.productCount || 0}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Availability Toggles */}
+                  <div className="space-y-2.5 border-t border-[#F5B400]/10 pt-5">
+                    <h3 className="text-xs font-extrabold text-[#0A0A0A]">Availability</h3>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl bg-[#FAF9F6] px-3 py-2.5 text-xs font-bold text-[#0A0A0A] transition hover:bg-[#FFF8DC]">
+                      <span>In Stock Only</span>
+                      <input
+                        type="checkbox"
+                        checked={onlyInStock}
+                        onChange={(e) => {
+                          setOnlyInStock(e.target.checked);
+                          setVisibleCount(9);
+                        }}
+                        className="h-4 w-4 accent-[#F5B400]"
+                      />
+                    </label>
+                    <label className="flex cursor-pointer items-center justify-between rounded-xl bg-[#FAF9F6] px-3 py-2.5 text-xs font-bold text-[#0A0A0A] transition hover:bg-[#FFF8DC]">
+                      <span>On Sale Only</span>
+                      <input
+                        type="checkbox"
+                        checked={onlyOnSale}
+                        onChange={(e) => {
+                          setOnlyOnSale(e.target.checked);
+                          setVisibleCount(9);
+                        }}
+                        className="h-4 w-4 accent-[#E53935]"
+                      />
+                    </label>
+                  </div>
+
+                  {/* Sort Order */}
+                  <div className="border-t border-[#F5B400]/10 pt-5">
+                    <label htmlFor="sidebar-sort" className="mb-2 block text-xs font-extrabold text-[#0A0A0A]">
+                      Sort By
+                    </label>
                     <select
+                      id="sidebar-sort"
                       value={sortBy}
                       onChange={(e) => {
                         setSortBy(e.target.value as any);
-                        setVisibleCount(8);
+                        setVisibleCount(9);
                       }}
-                      aria-label="Sort products"
-                      className="h-9 flex-1 rounded-xl border border-slate-200 bg-[#F8FAFC] px-3 text-xs font-bold text-[#0F172A] outline-none focus:border-[#1D4ED8] focus:bg-white sm:flex-none"
+                      className="h-10 w-full rounded-xl border border-[#F5B400]/20 bg-[#FAF9F6] px-3 text-xs font-bold text-[#0A0A0A] outline-none focus:border-[#F5B400] focus:bg-white"
                     >
-                      <option value="featured">Sort: Featured</option>
+                      <option value="featured">Featured First</option>
                       <option value="price-asc">Price: Low to High</option>
                       <option value="price-desc">Price: High to Low</option>
                       <option value="newest">Newest Arrivals</option>
                     </select>
-                    {(searchQuery.trim() ||
-                      selectedCategory !== 'all' ||
-                      minPriceInput.trim() ||
-                      maxPriceInput.trim() ||
-                      onlyOnSale) && (
+                  </div>
+                </div>
+              </aside>
+
+              {/* RIGHT CONTENT: Active Filter Chips + 4-Col Floating-Frame Product Grid */}
+              <div className="min-w-0 flex-1">
+                {/* Active Filter Chips Toolbar */}
+                {(selectedCategory !== 'all' ||
+                  searchQuery.trim() ||
+                  minPriceInput.trim() ||
+                  maxPriceInput.trim() ||
+                  onlyOnSale ||
+                  onlyInStock) && (
+                  <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-black/8 bg-[#FAF9F6] px-3.5 py-2.5">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#71717A]">
+                      Active:
+                    </span>
+                    {selectedCategory !== 'all' && (
+                      <button
+                        type="button"
+                        onClick={() => navigate('products', { category: 'all' })}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#FFC107] px-3 py-1 text-[11px] font-bold text-[#0A0A0A] transition hover:bg-[#ffca28]"
+                      >
+                        <span>{currentCategoryObj?.name || selectedCategory}</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {searchQuery.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#0A0A0A] ring-1 ring-black/15"
+                      >
+                        <span>“{searchQuery.trim()}”</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {(minPriceInput.trim() || maxPriceInput.trim()) && (
                       <button
                         type="button"
                         onClick={() => {
-                          resetAllFilters();
-                          setVisibleCount(8);
+                          setMinPriceInput('');
+                          setMaxPriceInput('');
                         }}
-                        className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl bg-slate-100 px-3 text-xs font-bold text-[#334155] transition hover:bg-slate-200"
+                        className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#0A0A0A] ring-1 ring-black/15"
                       >
-                        <X className="h-3.5 w-3.5" /> Clear
+                        <span>
+                          Dhs. {minPriceInput || '0'}–{maxPriceInput || 'Max'}
+                        </span>
+                        <X className="h-3 w-3" />
                       </button>
                     )}
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Product Grid (minimum 2 columns on mobile + Infinite Scroll!) */}
-            {filteredProducts.length > 0 ? (
-              <>
-                <div className={`mt-6 grid ${activeTheme.gridClass}`}>
-                  {filteredProducts
-                    .slice(0, visibleCount)
-                    .map((product) => renderProductCard(product, undefined, false))}
-                </div>
-
-                {visibleCount < filteredProducts.length && (
-                  <div ref={loadMoreRef} className="mt-8 flex flex-col items-center gap-3">
+                    {onlyOnSale && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyOnSale(false)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-3 py-1 text-[11px] font-bold text-white"
+                      >
+                        <span>On Sale</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
+                    {onlyInStock && (
+                      <button
+                        type="button"
+                        onClick={() => setOnlyInStock(false)}
+                        className="inline-flex items-center gap-1 rounded-full bg-[#0A0A0A] px-3 py-1 text-[11px] font-bold text-white"
+                      >
+                        <span>In Stock</span>
+                        <X className="h-3 w-3" />
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setVisibleCount((prev) => prev + 8)}
-                      className="btn-3d-soft inline-flex h-11 items-center gap-2 rounded-xl px-6 text-xs font-bold sm:text-sm"
+                      onClick={() => {
+                        resetAllFilters();
+                        setVisibleCount(12);
+                      }}
+                      className="ml-auto text-[11px] font-bold text-[#DC2626] hover:underline"
                     >
-                      <Loader2 className="h-4 w-4 animate-spin text-[#1D4ED8]" />
-                      Load More Products ({filteredProducts.length - visibleCount} remaining)
+                      Clear all
                     </button>
                   </div>
                 )}
-              </>
-            ) : (
-              <div className="panel-3d mt-8 rounded-2xl border-dashed px-6 py-14 text-center">
-                <p className="text-base font-bold text-[#0F172A]">
-                  No products found in this selection.
-                </p>
-                <p className="mt-1 text-xs text-[#64748B]">
-                  Try adjusting the price slider, category, or search keywords.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetAllFilters();
-                    setVisibleCount(8);
-                  }}
-                  className="btn-3d mt-4 rounded-xl px-6 py-2.5 text-xs font-bold"
-                >
-                  Reset All Filters
-                </button>
+
+                {filteredProducts.length > 0 ? (
+                  <>
+                    <div className="grid grid-cols-2 gap-3.5 sm:gap-5 md:grid-cols-3 xl:grid-cols-4">
+                      {filteredProducts.slice(0, visibleCount).map((product) => (
+                        <FloatingProductCard
+                          key={product.id}
+                          product={product}
+                          isWishlisted={wishlistIds.includes(product.id)}
+                          isCompared={compareIds.includes(product.id)}
+                          justAdded={addedFeedbackKey === String(product.id)}
+                          onOpenProduct={(slug) => navigate('product', slug)}
+                          onAddToCart={(prod) =>
+                            addSelectionToCart({
+                              product: prod,
+                              bundle: null,
+                              openCheckout: false,
+                            })
+                          }
+                          onToggleWishlist={toggleWishlist}
+                          onQuickView={(prod) => setQuickViewProduct(prod)}
+                          onToggleCompare={toggleCompare}
+                        />
+                      ))}
+                    </div>
+
+                    {visibleCount < filteredProducts.length && (
+                      <div ref={loadMoreRef} className="mt-10 flex flex-col items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setVisibleCount((prev) => prev + 9)}
+                          className="inline-flex h-11 items-center gap-2 rounded-full border border-[#F5B400]/30 bg-white px-7 text-xs font-extrabold text-[#0A0A0A] shadow-xs transition hover:border-[#F5B400] hover:bg-[#FFC107] hover:text-[#0A0A0A] sm:text-sm"
+                        >
+                          <Loader2 className="h-4 w-4 animate-spin" />
+                          Load More Products ({filteredProducts.length - visibleCount} remaining)
+                        </button>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <div className="rounded-[24px] border border-dashed border-[#F5B400]/30 bg-white px-6 py-16 text-center">
+                    <p className="font-editorial text-xl font-bold text-[#0A0A0A]">
+                      No products match your filters
+                    </p>
+                    <p className="mt-1.5 text-xs text-[#52525B]">
+                      Try widening your price range, switching collections, or clearing keywords.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetAllFilters();
+                        setVisibleCount(9);
+                      }}
+                      className="purple-btn-primary mt-5 rounded-full px-7 py-2.5 text-xs font-bold"
+                    >
+                      Reset All Filters
+                    </button>
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </section>
         ) : view === 'categories' ? (
           <section className="mx-auto max-w-6xl px-4 py-6 sm:px-6 sm:py-10">
             {/* Breadcrumb */}
             <nav className="flex items-center gap-1.5 text-xs font-medium text-[#64748B]">
-              <button type="button" onClick={() => navigate('home')} className="hover:text-[#1D4ED8]">
+              <button type="button" onClick={() => navigate('home')} className="hover:text-[#B88400]">
                 Home
               </button>
               <ChevronRight className="h-3.5 w-3.5" />
-              <span className="font-bold text-[#0F172A]">All Categories</span>
+              <span className="font-bold text-[#0A0A0A]">All Categories</span>
             </nav>
 
             <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
               <div>
-                <h1 className="font-display text-3xl font-extrabold tracking-tight text-[#0F172A] sm:text-4xl">
+                <h1 className="font-editorial text-3xl font-bold tracking-tight text-[#0A0A0A] sm:text-4xl">
                   All Categories
                 </h1>
                 <p className="mt-1 text-xs text-[#475569] sm:text-sm">
                   Tap any category to explore its products with Free Cash on Delivery across the UAE.
                 </p>
               </div>
-              <div className="panel-3d inline-flex shrink-0 items-center self-start rounded-xl px-3.5 py-1.5 text-xs font-bold text-[#1D4ED8] tabular-nums sm:self-auto">
+              <div className="panel-3d inline-flex shrink-0 items-center self-start rounded-xl px-3.5 py-1.5 text-xs font-bold text-[#B88400] tabular-nums sm:self-auto">
                 {categories.length} {categories.length === 1 ? 'Category' : 'Categories'}
               </div>
             </div>
@@ -2329,17 +2267,17 @@ export default function App() {
                           referrerPolicy="no-referrer"
                         />
                       ) : (
-                        <div className="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#1D4ED8]/70 shadow-sm sm:h-16 sm:w-16">
+                        <div className="relative z-10 flex h-14 w-14 items-center justify-center rounded-2xl bg-white text-[#F5B400]/70 shadow-sm sm:h-16 sm:w-16">
                           <ShoppingBag className="h-7 w-7 sm:h-8 sm:w-8" />
                         </div>
                       )}
-                      <span className="absolute right-2.5 top-2.5 z-10 rounded-md bg-[#0F172A]/85 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
+                      <span className="absolute right-2.5 top-2.5 z-10 rounded-md bg-[#0A0A0A]/85 px-2 py-0.5 text-[10px] font-bold text-white tabular-nums">
                         {cat.productCount || 0} {(cat.productCount || 0) === 1 ? 'item' : 'items'}
                       </span>
                     </div>
                     <div className="flex flex-1 flex-col justify-between p-3.5 sm:p-5">
                       <div>
-                        <h2 className="text-sm font-extrabold leading-snug text-[#0F172A] transition group-hover:text-[#1D4ED8] sm:text-lg">
+                        <h2 className="text-sm font-extrabold leading-snug text-[#0A0A0A] transition group-hover:text-[#B88400] sm:text-lg">
                           {cat.name}
                         </h2>
                         {cat.description && (
@@ -2348,7 +2286,7 @@ export default function App() {
                           </p>
                         )}
                       </div>
-                      <div className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold text-[#1D4ED8]">
+                      <div className="mt-3 inline-flex items-center gap-1 text-[11px] font-bold text-[#B88400]">
                         <span>Browse Products</span>
                         <span className="transition-transform group-hover:translate-x-1">→</span>
                       </div>
@@ -2359,87 +2297,265 @@ export default function App() {
             )}
           </section>
         ) : (
-          <>
-            {orderedSections.map((sec) => renderSection(sec.id))}
+          <div className="pb-10 sm:pb-14">
+            {/* 1. 4-SLIDE SOLID FULL-BLEED GOLD/WHITE/BLACK EDITORIAL BANNER */}
+            <PurpleBannerCarousel
+              banners={banners}
+              products={products}
+              onNavigateCta={handleBannerCta}
+              onOpenProduct={(slug) => navigate('product', slug)}
+            />
+
+            <div className="space-y-6 sm:space-y-10">
+            {/* 2. SHOP BY COLLECTION (Auto-Scroll + Touch/Mouse Drag) */}
+            <ShopByCollectionSection
+              categories={categories}
+              configuredCards={homepageContent.collectionCards}
+              onSelectCategory={(slug) =>
+                slug === 'all'
+                  ? navigate('products', { category: 'all' })
+                  : navigate('products', { category: slug })
+              }
+            />
+
+            {/* 3. TRENDING COLLECTION ROWS (Floating Cards Matching Reference) */}
+            <CategoryShowcaseSection
+              categories={categories}
+              products={products}
+              wishlistIds={wishlistIds}
+              compareIds={compareIds}
+              addedFeedbackKey={addedFeedbackKey}
+              onOpenProduct={(slug) => navigate('product', slug)}
+              onAddToCart={(prod) =>
+                addSelectionToCart({ product: prod, bundle: null, openCheckout: false })
+              }
+              onToggleWishlist={toggleWishlist}
+              onQuickView={(prod) => setQuickViewProduct(prod)}
+              onToggleCompare={toggleCompare}
+              onViewCategory={(slug) => navigate('products', { category: slug })}
+            />
+
+            {/* 4. SPECIFIC SINGLE FEATURED PRODUCT SPOTLIGHT (Exact Reference Layout) */}
+            <HomeFeaturedSpotlight
+              product={
+                products.find((p) => p.id === (settings.featuredProductIds?.[0] ?? 1039)) ||
+                products.find((p) => p.id === 1039) ||
+                products[0]
+              }
+              isWishlisted={wishlistIds.includes(
+                (
+                  products.find((p) => p.id === (settings.featuredProductIds?.[0] ?? 1039)) ||
+                  products.find((p) => p.id === 1039) ||
+                  products[0]
+                )?.id ?? -1,
+              )}
+              onToggleWishlist={toggleWishlist}
+              onAddAndCheckout={({ product: prod, openCheckout, packs }) =>
+                addSelectionToCart({
+                  product: prod,
+                  bundle: null,
+                  openCheckout,
+                  packs,
+                })
+              }
+              onOpenProduct={(slug) => navigate('product', slug)}
+            />
+
+            {/* 5. COMMUNITY FEEDBACK (Genuine Firestore Reviews Only) */}
+            <CommunityFeedbackSection
+              reviews={storeReviews}
+              heading={homepageContent.feedbackHeading}
+              subtitle={homepageContent.feedbackSubtitle}
+              facebookUrl={homepageContent.facebookUrl}
+              onJumpToReviewForm={() =>
+                document.getElementById('add-review')?.scrollIntoView({ behavior: 'smooth' })
+              }
+            />
+
+            {/* 6. WHY CHOOSE US + TRUST CARD + RATINGS + INLINE ADD A REVIEW */}
+            <WhyChooseAndReviewSection
+              content={homepageContent}
+              reviews={storeReviews}
+              onShopAll={() => navigate('products', { category: 'all' })}
+              onReviewSubmitted={loadStoreReviews}
+            />
+
+            {/* 7. OUR STORY + OUR JOURNEY */}
+            <StoryAndJourneySection
+              content={homepageContent}
+              onShopNow={() => navigate('products', { category: 'all' })}
+            />
+
+            {/* Optional Active Deal Sections */}
+            {dealSections.length > 0 && renderSection('deals')}
+
+            {/* Recently Viewed Strip */}
             {renderRecentlyViewedStrip()}
-          </>
+            </div>
+          </div>
         )}
       </main>
 
-      {/* Deep Midnight Sapphire Footer (contains the ONE subtle Admin button) */}
-      <footer id="contact" className="bg-[#0B132B] text-white">
-        <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-4 py-12 sm:grid-cols-3 sm:px-6">
-          <div>
-            <div className="font-logo text-xl font-extrabold tracking-tight text-white">
-              {settings.storeName.includes('.') ? (
-                <>
-                  {settings.storeName.split('.')[0]}
-                  <span className="text-blue-400">.{settings.storeName.split('.').slice(1).join('.')}</span>
-                </>
-              ) : (
-                settings.storeName
-              )}
+      {/* Jet Black Editorial Footer with Embedded Newsletter Card */}
+      <footer id="contact" className="bg-[#050505] pb-16 text-white md:pb-0">
+        <div className="mx-auto max-w-[1320px] px-4 pb-12 pt-10 sm:px-6 lg:px-8">
+          <NewsletterSection content={homepageContent} />
+
+          {/* Exact 4-Column Footer Layout & Content */}
+          <div className="mt-12 grid grid-cols-1 gap-10 sm:grid-cols-2 lg:grid-cols-4 lg:gap-12">
+            {/* Column 1 — Brand */}
+            <div>
+              <button
+                type="button"
+                onClick={() => navigate('home')}
+                className="font-logo text-2xl font-extrabold tracking-tight text-white transition hover:text-[#FFC107]"
+              >
+                martdubai.shop
+              </button>
+              <p className="mt-3 max-w-[260px] text-sm leading-relaxed text-zinc-300">
+                Trending products, delivered across the UAE in 3–5 business days with a 7-day easy
+                return policy.
+              </p>
+              <a
+                href={`mailto:${settings.contactEmail || 'Martdubaishop@gmail.com'}`}
+                className="mt-3 inline-block text-xs font-bold text-[#FFC107] transition hover:underline"
+              >
+                {settings.contactEmail || 'Martdubaishop@gmail.com'}
+              </a>
             </div>
-            <p className="mt-3 text-sm leading-relaxed text-slate-300/85">{settings.footerAbout}</p>
-            <div className="mt-4">
-              <PWAInstallButton variant="footer" />
-            </div>
-          </div>
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-blue-300">
-              Customer Care
-            </div>
-            <ul className="mt-3 space-y-2 text-sm font-medium text-slate-200">
-              <li>
-                <button type="button" onClick={() => setTrackingOpen(true)} className="transition hover:text-blue-300">
-                  Track Your Order
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => setCheckoutOpen(true)} className="transition hover:text-blue-300">
-                  Quick COD Cart ({cartCount})
-                </button>
-              </li>
-              <li className="text-emerald-300">{settings.codBadgeText}</li>
-              <li className="text-slate-400">
-                {settings.shippingFeeFils === 0 ? settings.freeDeliveryLabel : `Delivery: ${formatAED(settings.shippingFeeFils)}`}
-              </li>
-            </ul>
-          </div>
-          <div>
-            <div className="text-xs font-bold uppercase tracking-wider text-blue-300">
-              Contact UAE
-            </div>
-            <ul className="mt-3 space-y-2 text-sm text-slate-200/90">
-              {settings.contactPhone && (
-                <li className="flex items-center gap-2">
-                  <Phone className="h-4 w-4 text-blue-400" /> {settings.contactPhone}
+
+            {/* Column 2 — SHOP */}
+            <div>
+              <div className="text-xs font-extrabold uppercase tracking-[0.12em] text-white">
+                SHOP
+              </div>
+              <ul className="mt-4 space-y-2.5 text-sm font-medium text-zinc-200">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('home')}
+                    className={`inline-flex items-center gap-2 transition hover:text-white ${
+                      view === 'home' ? 'font-bold text-[#FFC107]' : ''
+                    }`}
+                  >
+                    {view === 'home' && <span className="h-1.5 w-1.5 rounded-full bg-[#FFC107]" />}
+                    Home
+                  </button>
                 </li>
-              )}
-              {settings.contactEmail && (
-                <li className="flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-blue-400" /> {settings.contactEmail}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('products', { category: 'all' })}
+                    className="transition hover:text-white"
+                  >
+                    All Products
+                  </button>
                 </li>
-              )}
-              {settings.contactAddress && (
-                <li className="flex items-start gap-2">
-                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-blue-400" /> {settings.contactAddress}
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setPolicyModalKey('contact')}
+                    className="transition hover:text-white"
+                  >
+                    Contact
+                  </button>
                 </li>
-              )}
-            </ul>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => navigate('categories')}
+                    className="transition hover:text-white"
+                  >
+                    All Collections
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            {/* Column 3 — PRODUCTS */}
+            <div>
+              <div className="text-xs font-extrabold uppercase tracking-[0.12em] text-white">
+                PRODUCTS
+              </div>
+              <ul className="mt-4 space-y-2.5 text-sm font-medium text-zinc-200">
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setPolicyModalKey('contact')}
+                    className="transition hover:text-white"
+                  >
+                    Contact
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setPolicyModalKey('contact')}
+                    className="transition hover:text-white"
+                  >
+                    Contact Information
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setPolicyModalKey('privacy')}
+                    className="transition hover:text-white"
+                  >
+                    Privacy Policy
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setPolicyModalKey('refund')}
+                    className="transition hover:text-white"
+                  >
+                    Refund Policy
+                  </button>
+                </li>
+                <li>
+                  <button
+                    type="button"
+                    onClick={() => setPolicyModalKey('shipping')}
+                    className="transition hover:text-white"
+                  >
+                    Shipping Policy
+                  </button>
+                </li>
+              </ul>
+            </div>
+
+            {/* Column 4 — ABOUT */}
+            <div>
+              <div className="text-xs font-extrabold uppercase tracking-[0.12em] text-white">
+                ABOUT
+              </div>
+              <p className="mt-4 text-sm leading-relaxed text-zinc-300">
+                martdubai.shop is your online store for trending products in the UAE. Browse our
+                collections and get your order delivered to your door, with Cash on Delivery
+                available.
+              </p>
+            </div>
           </div>
         </div>
+
+        {/* Bottom Copyright & Subtle Admin Access Bar */}
         <div className="border-t border-white/10">
-          <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 text-xs text-slate-400 sm:px-6">
-            <span>{settings.footerCopyright}</span>
-            {/* ONLY Admin button in the entire storefront — small and subtle in the footer */}
-            <button
-              type="button"
-              onClick={() => navigate('admin')}
-              className="rounded px-2 py-1 text-[11px] font-semibold text-slate-500 transition hover:text-blue-300"
-            >
-              {t('admin')}
-            </button>
+          <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 py-4 text-xs text-zinc-400 sm:px-6 lg:px-8">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>{settings.footerCopyright}</span>
+              <PWAInstallButton variant="footer" />
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigate('admin')}
+                className="rounded-full bg-[#FFC107] px-3.5 py-1 text-[11px] font-black text-[#0A0A0A] transition hover:bg-[#FFD54F]"
+              >
+                {t('admin')}
+              </button>
+            </div>
           </div>
         </div>
       </footer>
@@ -2448,7 +2564,7 @@ export default function App() {
       {cartToast && (
         <div
           role="status"
-          className="fixed bottom-20 left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#0B132B]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[350px] sm:-translate-x-1/2 sm:px-4 sm:py-3"
+          className="fixed bottom-20 left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#0A0A0A]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[350px] sm:-translate-x-1/2 sm:px-4 sm:py-3"
         >
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
@@ -2474,6 +2590,50 @@ export default function App() {
               onClick={() => setCartToast(null)}
               aria-label="Close notification"
               className="p-1 text-slate-400 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Floating Wishlist Feedback Toast */}
+      {wishlistToast && !cartToast && (
+        <div
+          role="status"
+          className="fixed bottom-20 left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-[#FFC107]/40 bg-[#0A0A0A]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[330px] sm:-translate-x-1/2 sm:px-4 sm:py-3"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span
+              className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                wishlistToast.added ? 'bg-[#DC2626] text-white' : 'bg-white/15 text-white'
+              }`}
+            >
+              <Heart className={`h-3.5 w-3.5 ${wishlistToast.added ? 'fill-current' : ''}`} />
+            </span>
+            <span className="truncate text-xs font-semibold">
+              {wishlistToast.added ? 'Saved to Wishlist: ' : 'Removed: '}
+              {wishlistToast.title}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {wishlistToast.added && (
+              <button
+                type="button"
+                onClick={() => {
+                  setWishlistToast(null);
+                  setWishlistOpen(true);
+                }}
+                className="rounded-full bg-[#FFC107] px-3 py-1.5 text-[11px] font-black text-[#0A0A0A] transition hover:bg-[#FFD54F]"
+              >
+                View ({wishlistIds.length})
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setWishlistToast(null)}
+              aria-label="Close notification"
+              className="p-1 text-zinc-400 hover:text-white"
             >
               <X className="h-3.5 w-3.5" />
             </button>
@@ -2571,6 +2731,28 @@ export default function App() {
 
       {/* Order Tracking Modal */}
       <OrderTrackingModal open={trackingOpen} onClose={() => setTrackingOpen(false)} />
+
+      {/* In-Page Footer Policy & Contact Modal */}
+      <PolicyModal
+        openKey={policyModalKey}
+        settings={settings}
+        policies={policyPages}
+        onClose={() => setPolicyModalKey(null)}
+      />
+
+      {/* Mobile Bottom Dock Navigation (hidden on product detail where sticky Buy bar lives) */}
+      {view !== 'product' && (
+        <MobileBottomNav
+          activeView={view}
+          cartCount={cartCount}
+          wishlistCount={wishlistIds.length}
+          onHome={() => navigate('home')}
+          onCollections={() => navigate('categories')}
+          onShop={() => navigate('products', { category: 'all' })}
+          onWishlist={() => setWishlistOpen(true)}
+          onCart={() => setCheckoutOpen(true)}
+        />
+      )}
 
       {/* Offline Status Pill */}
       <OfflineIndicator />

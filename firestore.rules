@@ -65,7 +65,9 @@ service cloud.firestore {
           'storeName', 'websiteTitle', 'logoUrl', 'announcementEnabled', 'announcementText',
           'contactEmail', 'contactPhone', 'contactAddress', 'footerAbout', 'footerCopyright',
           'currency', 'currencyLabel', 'shippingFeeFils', 'freeDeliveryLabel', 'codBadgeText',
-          'sections', 'whatsapp', 'pixels', 'heroProductIds', 'activeThemeId', 'openingGateEnabled', 'updatedAt'
+          'sections', 'whatsapp', 'pixels', 'heroProductIds', 'featuredProductIds',
+          'homepageContent', 'socialLinks', 'policyPages',
+          'activeThemeId', 'openingGateEnabled', 'updatedAt'
         ])
         && d.storeName is string && d.storeName.size() >= 1 && d.storeName.size() <= 100
         && d.websiteTitle is string && d.websiteTitle.size() <= 160
@@ -82,11 +84,15 @@ service cloud.firestore {
         && d.shippingFeeFils is int && d.shippingFeeFils >= 0 && d.shippingFeeFils <= 500000
         && isValidOptStr(d, 'freeDeliveryLabel', 120)
         && isValidOptStr(d, 'codBadgeText', 120)
-        && d.sections is list && d.sections.size() <= 20
+        && d.sections is list && d.sections.size() <= 24
         && (d.sections.size() == 0 || d.sections[0] is map)
         && (!( 'whatsapp' in d) || d.whatsapp is map)
         && (!( 'pixels' in d) || d.pixels is map)
         && (!( 'heroProductIds' in d) || (d.heroProductIds is list && d.heroProductIds.size() <= 40 && (d.heroProductIds.size() == 0 || d.heroProductIds[0] is int)))
+        && (!( 'featuredProductIds' in d) || (d.featuredProductIds is list && d.featuredProductIds.size() <= 2 && (d.featuredProductIds.size() == 0 || d.featuredProductIds[0] is int)))
+        && (!( 'homepageContent' in d) || d.homepageContent is map)
+        && (!( 'socialLinks' in d) || d.socialLinks is map)
+        && (!( 'policyPages' in d) || d.policyPages is map)
         && isValidOptStr(d, 'activeThemeId', 40)
         && isValidOptBool(d, 'openingGateEnabled')
         && d.updatedAt == request.time;
@@ -290,11 +296,15 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    function isValidEmail(e) {
+      return e is string && e.size() >= 5 && e.size() <= 160 && e.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$');
+    }
+
     function isValidReviewCreate(d) {
       return d.keys().hasAll(['id', 'productId', 'rating', 'authorName', 'comment', 'approved', 'createdAt', 'updatedAt'])
         && d.keys().hasOnly(['id', 'productId', 'productTitle', 'rating', 'authorName', 'comment', 'approved', 'createdAt', 'updatedAt'])
         && d.id is int && d.id >= 1
-        && d.productId is int && d.productId >= 1 && d.productId <= 10000000000000000
+        && d.productId is int && d.productId >= 0 && d.productId <= 10000000000000000
         && isValidOptStr(d, 'productTitle', 180)
         && d.rating is int && d.rating >= 1 && d.rating <= 5
         && d.authorName is string && d.authorName.size() >= 2 && d.authorName.size() <= 80
@@ -302,6 +312,21 @@ service cloud.firestore {
         && d.approved == false
         && d.createdAt == request.time
         && d.updatedAt == request.time;
+    }
+
+    function isValidReviewContactCreate(d) {
+      return d.keys().hasAll(['reviewId', 'email', 'createdAt'])
+        && d.keys().hasOnly(['reviewId', 'email', 'createdAt'])
+        && isValidId(d.reviewId)
+        && isValidEmail(d.email)
+        && d.createdAt == request.time;
+    }
+
+    function isValidNewsletterCreate(d) {
+      return d.keys().hasAll(['email', 'createdAt'])
+        && d.keys().hasOnly(['email', 'createdAt'])
+        && isValidEmail(d.email)
+        && d.createdAt == request.time;
     }
 
     // Startup connection check document
@@ -403,7 +428,7 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(sessionId);
     }
 
-    // Customer product reviews (public submit pending approval; public read approved only; Admin moderates)
+    // Customer product & store reviews (public submit pending approval; public read approved only; Admin moderates/edits)
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId) && (existing().approved == true || isAdmin());
       allow list: if resource.data.approved == true || isAdmin();
@@ -411,10 +436,28 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidId(reviewId)
         && incoming().approved is bool
+        && incoming().rating is int && incoming().rating >= 1 && incoming().rating <= 5
+        && incoming().authorName is string && incoming().authorName.size() >= 2 && incoming().authorName.size() <= 80
+        && incoming().comment is string && incoming().comment.size() >= 5 && incoming().comment.size() <= 800
         && incoming().updatedAt == request.time
         && incoming().createdAt == existing().createdAt
-        && incoming().diff(existing()).affectedKeys().hasOnly(['approved', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['approved', 'rating', 'authorName', 'comment', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // Private reviewer emails isolated from public reviews (Admin-only read/list/delete)
+    match /reviewContacts/{reviewId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(reviewId) && isValidReviewContactCreate(incoming());
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // Newsletter subscribers keyed by SHA-256 hash of email (no public read; Admin-only list/delete)
+    match /newsletterSubscribers/{subId} {
+      allow get: if false;
+      allow list: if isAdmin();
+      allow create: if isValidId(subId) && isValidNewsletterCreate(incoming());
+      allow delete: if isAdmin() && isValidId(subId);
     }
   }
 }

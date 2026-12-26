@@ -52,7 +52,7 @@ import {
 import { collection, getDocs, limit, query } from 'firebase/firestore';
 import { apiFetch, getAnalyticsLabel } from '../lib/api';
 import { auth, db, googleProvider } from '../lib/firebase';
-import { seedInitialStoreToFirebase } from '../lib/firebaseStore';
+import { replaceCatalogWithShopifyImport, seedInitialStoreToFirebase } from '../lib/firebaseStore';
 import { getCurrencyByCode } from '../shared/currencies';
 import {
   formatAEDFull,
@@ -74,6 +74,7 @@ import {
 } from '../shared/types';
 import { AdminDealsPanel } from './AdminDealsPanel';
 import { AdminHeroBannerPanel } from './AdminHeroBannerPanel';
+import { AdminHomepagePanel } from './AdminHomepagePanel';
 import { AdminPixelsPanel } from './AdminPixelsPanel';
 import { AdminReviewsPanel } from './AdminReviewsPanel';
 import { AdminThemesPanel } from './AdminThemesPanel';
@@ -91,6 +92,7 @@ type AdminTab =
   | 'overview'
   | 'orders'
   | 'products'
+  | 'homepage'
   | 'hero'
   | 'collections'
   | 'customers'
@@ -110,8 +112,9 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: any }> = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'orders', label: 'Orders', icon: ShoppingCart },
   { id: 'products', label: 'Products', icon: Package },
+  { id: 'homepage', label: 'Homepage Manager', icon: Sparkles },
   { id: 'hero', label: 'Hero Banner', icon: SlidersHorizontal },
-  { id: 'themes', label: 'Design Studio', icon: Sparkles },
+  { id: 'themes', label: 'Design Studio', icon: Palette },
   { id: 'collections', label: 'Categories', icon: FolderOpen },
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'reviews', label: 'Reviews', icon: Star },
@@ -161,6 +164,8 @@ export function AdminDashboard({
   const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [seeding, setSeeding] = useState(false);
+  const [confirmCsvSync, setConfirmCsvSync] = useState(false);
+  const [syncingCsv, setSyncingCsv] = useState(false);
 
   // Dashboard state
   const [tab, setTab] = useState<AdminTab>('overview');
@@ -750,6 +755,68 @@ export function AdminDashboard({
           {/* 1. OVERVIEW */}
           {tab === 'overview' && (
             <div className="space-y-6">
+              {/* Unmissable 1-Click CSV Catalog Sync Card */}
+              <div className="flex flex-col gap-4 rounded-2xl border-2 border-[#FFC107] bg-[#0A0A0A] p-5 text-white shadow-lg sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0">
+                  <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FFC107] px-3 py-0.5 text-[10px] font-black uppercase tracking-wider text-[#0A0A0A]">
+                    <RefreshCw className="h-3 w-3" />
+                    CSV Catalog Sync
+                  </div>
+                  <h3 className="mt-2 text-lg font-extrabold text-white">
+                    Upload All 8 Collections &amp; 39 CSV Products
+                  </h3>
+                  <p className="mt-1 text-xs text-zinc-300">
+                    One click removes all old products &amp; categories from your live database and replaces them with your exact 8 collections &amp; 39 Shopify CSV products.
+                  </p>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {confirmCsvSync ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={syncingCsv}
+                        onClick={async () => {
+                          setSyncingCsv(true);
+                          try {
+                            const res = await replaceCatalogWithShopifyImport();
+                            setConfirmCsvSync(false);
+                            notify(
+                              `Synced! ${res.importedCategories} collections & ${res.importedProducts} products added (${res.deletedProducts} old products & ${res.deletedCategories} old collections deleted).`,
+                            );
+                            await handleChanged();
+                          } catch (err) {
+                            notify(err instanceof Error ? err.message : 'Sync failed', true);
+                          } finally {
+                            setSyncingCsv(false);
+                          }
+                        }}
+                        className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#FFC107] px-4 text-xs font-black text-[#0A0A0A] hover:bg-[#ffca28] disabled:opacity-60"
+                      >
+                        {syncingCsv && <Loader2 className="h-4 w-4 animate-spin" />}
+                        {syncingCsv ? 'Replacing Catalog...' : 'Confirm Replace Now'}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={syncingCsv}
+                        onClick={() => setConfirmCsvSync(false)}
+                        className="h-10 rounded-xl border border-white/25 bg-white/10 px-3 text-xs font-bold text-white hover:bg-white/20"
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmCsvSync(true)}
+                      className="inline-flex h-11 items-center gap-2 rounded-xl bg-[#FFC107] px-5 text-sm font-black text-[#0A0A0A] shadow-md transition hover:bg-[#ffca28]"
+                    >
+                      <RefreshCw className="h-4 w-4" />
+                      Replace With CSV (39 Products)
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
                 {[
                   { label: 'Total Sales (30d)', value: formatAEDFull(analytics?.totalSalesFils || 0) },
@@ -1400,6 +1467,18 @@ export function AdminDashboard({
                 </div>
               </div>
             </div>
+          )}
+
+          {/* HOMEPAGE MANAGER (2 Featured, 3 Banners, Why Us, Story, Journey, Newsletter) */}
+          {tab === 'homepage' && settings && (
+            <AdminHomepagePanel
+              settings={settings}
+              banners={banners}
+              products={products}
+              token={token}
+              onChanged={handleChanged}
+              notify={notify}
+            />
           )}
 
           {/* HERO BANNER SLIDER */}

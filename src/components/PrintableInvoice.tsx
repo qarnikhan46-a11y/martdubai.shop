@@ -77,7 +77,7 @@ export function PrintableInvoice({ order, settings, onClose }: PrintableInvoiceP
                 <div className="mt-1 text-xs text-slate-600">{settings.contactAddress}</div>
               )}
               <div className="mt-0.5 text-xs text-slate-600">
-                {[settings?.contactPhone, settings?.contactEmail].filter(Boolean).join(' · ')}
+                {settings?.contactEmail || 'Martdubaishop@gmail.com'}
               </div>
             </div>
 

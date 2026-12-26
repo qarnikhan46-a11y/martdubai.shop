@@ -19,9 +19,9 @@ interface TrackedOrder {
 
 const STATUS_BADGE: Record<string, string> = {
   Pending: 'bg-amber-100 text-amber-800',
-  Confirmed: 'bg-blue-100 text-blue-800',
+  Confirmed: 'bg-[#FFF2C2] text-[#0A0A0A]',
   Processing: 'bg-indigo-100 text-indigo-800',
-  Shipped: 'bg-purple-100 text-purple-800',
+  Shipped: 'bg-amber-200 text-amber-950',
   'Out for Delivery': 'bg-cyan-100 text-cyan-800',
   Delivered: 'bg-emerald-100 text-emerald-800',
   Cancelled: 'bg-red-100 text-red-700',
@@ -58,24 +58,24 @@ export function OrderTrackingModal({ open, onClose }: { open: boolean; onClose: 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B132B]/60 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0A0A0A]/60 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-modal-in w-full max-w-md overflow-hidden rounded-3xl bg-[#F4F6FA] text-[#0F172A] shadow-2xl">
-        <div className="hero-stage-3d flex items-center justify-between px-5 py-4 text-white">
+      <div className="animate-modal-in w-full max-w-md overflow-hidden rounded-3xl bg-[#F5F5F3] text-[#0A0A0A] shadow-2xl">
+        <div className="flex items-center justify-between border-b-2 border-[#FFC107] bg-[#0A0A0A] px-5 py-4 text-white">
           <div className="flex items-center gap-2.5">
-            <PackageSearch className="h-5 w-5 text-blue-300" />
-            <h2 className="font-display text-xl font-extrabold leading-none text-white">Track Your Order</h2>
+            <PackageSearch className="h-5 w-5 text-[#FFC107]" />
+            <h2 className="font-editorial text-xl font-bold leading-none text-white">Track Your Order</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close order tracking"
-            className="btn-3d-glass flex h-9 w-9 items-center justify-center rounded-xl"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/12 text-white transition hover:border-[#FFC107] hover:bg-[#FFC107] hover:text-[#0A0A0A]"
           >
             <X className="h-4 w-4" />
           </button>
@@ -91,7 +91,7 @@ export function OrderTrackingModal({ open, onClose }: { open: boolean; onClose: 
                 value={orderNumber}
                 onChange={(e) => setOrderNumber(e.target.value.toUpperCase())}
                 placeholder="e.g. MDS-261223-4821"
-                className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 font-mono text-sm font-bold uppercase outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 font-mono text-sm font-bold uppercase outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
               />
             </div>
             <div>
@@ -102,7 +102,7 @@ export function OrderTrackingModal({ open, onClose }: { open: boolean; onClose: 
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="e.g. 050 123 4567"
-                className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
               />
             </div>
             <button
@@ -124,7 +124,7 @@ export function OrderTrackingModal({ open, onClose }: { open: boolean; onClose: 
           {result && (
             <div className="panel-3d mt-5 rounded-2xl p-4">
               <div className="flex items-center justify-between">
-                <span className="font-mono text-sm font-extrabold text-[#1D4ED8]">{result.orderNumber}</span>
+                <span className="font-mono text-sm font-extrabold text-[#F5B400]">{result.orderNumber}</span>
                 <span className={`rounded-lg px-2.5 py-1 text-xs font-bold ${STATUS_BADGE[result.status] || 'bg-slate-100 text-slate-800'}`}>
                   {result.status}
                 </span>
@@ -133,10 +133,10 @@ export function OrderTrackingModal({ open, onClose }: { open: boolean; onClose: 
                 {result.items.map((it) => (
                   <div key={it.id} className="flex justify-between text-[#334155]">
                     <span>{it.quantity} × {it.productTitle}</span>
-                    <span className="tabular-nums font-bold text-[#0F172A]">{formatAEDFull(it.lineTotalFils)}</span>
+                    <span className="tabular-nums font-bold text-[#0A0A0A]">{formatAEDFull(it.lineTotalFils)}</span>
                   </div>
                 ))}
-                <div className="flex justify-between border-t border-slate-200/80 pt-2 text-sm font-extrabold text-[#0F172A]">
+                <div className="flex justify-between border-t border-slate-200/80 pt-2 text-sm font-extrabold text-[#0A0A0A]">
                   <span>Total (COD)</span>
                   <span className="tabular-nums">{formatAEDFull(result.totalFils)}</span>
                 </div>
@@ -149,7 +149,7 @@ export function OrderTrackingModal({ open, onClose }: { open: boolean; onClose: 
                   <div className="space-y-2">
                     {result.history.map((h, i) => (
                       <div key={i} className="flex items-center justify-between text-xs">
-                        <span className="font-bold text-[#0F172A]">{h.toStatus}</span>
+                        <span className="font-bold text-[#0A0A0A]">{h.toStatus}</span>
                         <span className="text-[#64748B]">{new Date(h.createdAt).toLocaleString('en-AE')}</span>
                       </div>
                     ))}

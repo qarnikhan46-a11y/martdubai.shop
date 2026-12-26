@@ -1,4 +1,5 @@
 export type StoreThemeId =
+  | 'royal-purple'
   | 'sapphire-3d'
   | 'obsidian-cyber'
   | 'emerald-luxe'
@@ -34,10 +35,30 @@ export interface StoreThemeDefinition {
   };
 }
 
-export const DEFAULT_THEME_ID: StoreThemeId = 'sapphire-3d';
-export const THEME_CACHE_KEY = 'martdubai_active_theme_v1';
+export const DEFAULT_THEME_ID: StoreThemeId = 'royal-purple';
+export const THEME_CACHE_KEY = 'martdubai_active_theme_v2';
 
 export const STORE_THEMES: StoreThemeDefinition[] = [
+  {
+    id: 'royal-purple',
+    name: 'MART DUBAI Royal Purple',
+    tagline: 'Signature Purple & Soft Lavender',
+    description: 'Official MART DUBAI.SHOP luxury palette with deep purple #390078, vibrant violet #6500C8, soft lavender #F8F5FF, and gold #FFC107 accents.',
+    mode: 'light',
+    surfaceStyle: 'Royal Purple Luxe',
+    heroLayout: 'split-right',
+    heroLayoutLabel: 'Classic Split',
+    gridDensity: 'standard',
+    gridLayoutLabel: '4-Col Balanced',
+    gridClass: 'grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 lg:gap-5',
+    swatches: {
+      bg: '#F8F5FF',
+      stage: '#390078',
+      accent: '#6500C8',
+      card: '#FFFFFF',
+      glow: '#E9D9FF',
+    },
+  },
   {
     id: 'sapphire-3d',
     name: 'Royal Sapphire 3D',

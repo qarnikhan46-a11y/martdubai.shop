@@ -93,23 +93,23 @@ export function PWAInstallButton({
           aria-label="Install App"
           className={`btn-3d-soft inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl px-2.5 text-xs font-bold sm:h-10 sm:px-3 ${className}`}
         >
-          <Download className="h-3.5 w-3.5 text-[#1D4ED8]" />
+          <Download className="h-3.5 w-3.5 text-[#F5B400]" />
           <span className="hidden lg:inline">Install App</span>
         </button>
       ) : (
         <button
           type="button"
           onClick={triggerInstall}
-          className={`inline-flex items-center gap-2 rounded-xl border border-blue-400/35 bg-blue-500/15 px-3.5 py-2 text-xs font-bold text-blue-100 transition hover:bg-blue-500/25 ${className}`}
+          className={`inline-flex items-center gap-2 rounded-xl border border-[#FFC107]/35 bg-[#FFC107]/15 px-3.5 py-2 text-xs font-bold text-[#FFF8DC] transition hover:bg-[#FFC107]/25 ${className}`}
         >
-          <Smartphone className="h-4 w-4 text-blue-300" />
+          <Smartphone className="h-4 w-4 text-[#FFE07A]" />
           <span>Install Mobile App</span>
         </button>
       )}
 
       {showIOSGuide && (
         <div
-          className="fixed inset-0 z-[70] flex items-end justify-center bg-[#0B132B]/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+          className="fixed inset-0 z-[70] flex items-end justify-center bg-[#0A0A0A]/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="Install on iPhone or iPad"
@@ -117,7 +117,7 @@ export function PWAInstallButton({
             if (e.target === e.currentTarget) setShowIOSGuide(false);
           }}
         >
-          <div className="animate-modal-in w-full max-w-sm rounded-t-3xl bg-white p-5 text-[#0F172A] shadow-2xl sm:rounded-3xl">
+          <div className="animate-modal-in w-full max-w-sm rounded-t-3xl bg-white p-5 text-[#0A0A0A] shadow-2xl sm:rounded-3xl">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h3 className="font-display text-lg font-extrabold">Install on iPhone / iPad</h3>
@@ -136,21 +136,21 @@ export function PWAInstallButton({
             </div>
             <ol className="mt-4 space-y-2.5 text-xs font-semibold text-[#334155]">
               <li className="flex items-center gap-2.5 rounded-xl bg-slate-50 p-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-[#1D4ED8]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#FFF2C2] text-[#F5B400]">
                   1
                 </span>
                 <span className="inline-flex flex-wrap items-center gap-1">
-                  Tap the <Share className="inline h-3.5 w-3.5 text-[#1D4ED8]" /> Share button in Safari
+                  Tap the <Share className="inline h-3.5 w-3.5 text-[#F5B400]" /> Share button in Safari
                 </span>
               </li>
               <li className="flex items-center gap-2.5 rounded-xl bg-slate-50 p-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-[#1D4ED8]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#FFF2C2] text-[#F5B400]">
                   2
                 </span>
                 <span>Scroll down and choose &ldquo;Add to Home Screen&rdquo;</span>
               </li>
               <li className="flex items-center gap-2.5 rounded-xl bg-slate-50 p-3">
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-[#1D4ED8]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-[#FFF2C2] text-[#F5B400]">
                   3
                 </span>
                 <span>Tap &ldquo;Add&rdquo; in the top corner to launch like an app</span>
@@ -192,7 +192,7 @@ export function OfflineIndicator() {
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-4 left-1/2 z-[65] flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-300/60 bg-[#0B132B]/95 px-4 py-2 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur-md"
+      className="fixed bottom-4 left-1/2 z-[65] flex -translate-x-1/2 items-center gap-2 rounded-full border border-amber-300/60 bg-[#0A0A0A]/95 px-4 py-2 text-xs font-bold text-amber-200 shadow-2xl backdrop-blur-md"
     >
       <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-300" />
       <span className="whitespace-nowrap">You are offline — showing saved view</span>

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { Scale, ShoppingBag, ShoppingCart, Trash2, X, Zap } from 'lucide-react';
+import { CreditCard, Scale, ShoppingBag, ShoppingCart, Trash2, X } from 'lucide-react';
 import { formatAEDFull, type Product } from '../shared/types';
 
 interface CompareModalProps {
@@ -26,8 +26,8 @@ export function CompareTray({
   if (products.length === 0) return null;
 
   return (
-    <div className="fixed bottom-4 left-3 z-40 flex max-w-[calc(100vw-72px)] items-center gap-2 rounded-2xl border border-white/15 bg-[#0B132B]/95 px-3 py-2 text-white shadow-2xl backdrop-blur-md sm:bottom-5 sm:left-5 sm:px-3.5">
-      <Scale className="h-4 w-4 shrink-0 text-blue-300" />
+    <div className="fixed bottom-4 left-3 z-40 flex max-w-[calc(100vw-72px)] items-center gap-2 rounded-2xl border border-white/15 bg-[#0A0A0A]/95 px-3 py-2 text-white shadow-2xl backdrop-blur-md sm:bottom-5 sm:left-5 sm:px-3.5">
+      <Scale className="h-4 w-4 shrink-0 text-[#FFE07A]" />
       <div className="flex items-center gap-1.5">
         {products.map((p) => (
           <div
@@ -96,7 +96,7 @@ export function CompareModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#0B132B]/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#0A0A0A]/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Compare products side by side"
@@ -104,25 +104,25 @@ export function CompareModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-modal-in flex max-h-[92svh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-[#F4F6FA] text-[#0F172A] shadow-2xl sm:rounded-3xl">
-        <div className="hero-stage-3d flex items-center justify-between px-5 py-4 text-white">
-          <div className="flex items-center gap-2.5">
-            <Scale className="h-5 w-5 text-blue-300" />
-            <div>
-              <h2 className="font-display text-lg font-extrabold leading-tight text-white">
+      <div className="animate-modal-in flex max-h-[92svh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-[#F5F5F3] text-[#0A0A0A] shadow-2xl sm:rounded-3xl">
+        <div className="flex items-center justify-between border-b-2 border-[#FFC107] bg-[#0A0A0A] px-4 py-4 text-white sm:px-5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Scale className="h-5 w-5 shrink-0 text-[#FFC107]" />
+            <div className="min-w-0">
+              <h2 className="font-editorial truncate text-lg font-bold leading-tight text-white">
                 Compare Products
               </h2>
-              <p className="text-[11px] font-medium text-blue-200/90">
+              <p className="text-[11px] font-medium text-[#FFC107]">
                 Side-by-side comparison (up to 3 items)
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {products.length > 0 && (
               <button
                 type="button"
                 onClick={onClear}
-                className="rounded-xl bg-white/10 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-white/20"
+                className="rounded-xl bg-white/12 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#DC2626]"
               >
                 Clear All
               </button>
@@ -131,7 +131,7 @@ export function CompareModal({
               type="button"
               onClick={onClose}
               aria-label="Close comparison"
-              className="btn-3d-glass flex h-9 w-9 items-center justify-center rounded-xl"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/12 text-white transition hover:border-[#FFC107] hover:bg-[#FFC107] hover:text-[#0A0A0A]"
             >
               <X className="h-5 w-5" />
             </button>
@@ -190,7 +190,7 @@ export function CompareModal({
                               onOpenProduct(p.slug);
                               onClose();
                             }}
-                            className="line-clamp-2 text-left text-xs font-extrabold text-[#0F172A] hover:text-[#1D4ED8]"
+                            className="line-clamp-2 text-left text-xs font-extrabold text-[#0A0A0A] hover:text-[#B88400]"
                           >
                             {p.title}
                           </button>
@@ -203,7 +203,7 @@ export function CompareModal({
                   <tr>
                     <td className="p-2 font-bold text-[#475569]">Price</td>
                     {products.map((p) => (
-                      <td key={p.id} className="panel-3d rounded-xl p-3 tabular-nums text-sm font-extrabold text-[#1D4ED8]">
+                      <td key={p.id} className="panel-3d rounded-xl p-3 tabular-nums text-sm font-extrabold text-[#F5B400]">
                         {formatAEDFull(p.effectivePriceFils)}
                       </td>
                     ))}
@@ -289,8 +289,8 @@ export function CompareModal({
                               }}
                               className="btn-3d inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg text-[11px] font-bold disabled:opacity-45"
                             >
-                              <Zap className="h-3 w-3" />
-                              Buy COD
+                              <CreditCard className="h-3.5 w-3.5" />
+                              Buy Now (COD)
                             </button>
                             <button
                               type="button"
@@ -298,7 +298,7 @@ export function CompareModal({
                               onClick={() => onAddToCart(p, false)}
                               className="btn-3d-soft inline-flex h-9 w-full items-center justify-center gap-1 rounded-lg text-[11px] font-bold disabled:opacity-45"
                             >
-                              <ShoppingCart className="h-3 w-3 text-[#1D4ED8]" />
+                              <ShoppingCart className="h-3 w-3 text-[#F5B400]" />
                               Add to Cart
                             </button>
                           </div>

@@ -153,6 +153,14 @@ export interface HomepageSectionConfig {
     | 'banners'
     | 'hero_slider'
     | 'trust_strip'
+    | 'shop_by_collection'
+    | 'featured_two'
+    | 'community_feedback'
+    | 'why_choose_us'
+    | 'add_review'
+    | 'our_story'
+    | 'our_journey'
+    | 'newsletter'
     | 'deals'
     | 'categories'
     | 'featured_products'
@@ -163,6 +171,66 @@ export interface HomepageSectionConfig {
   label: string;
   enabled: boolean;
   order: number;
+}
+
+export interface WhyChooseRow {
+  feature: string;
+  ours: boolean;
+  others: boolean;
+}
+
+export interface JourneyStep {
+  step: string;
+  title: string;
+  description: string;
+}
+
+export interface CollectionCardConfig {
+  title: string;
+  slug: string;
+  imageUrl: string;
+  badgeNumber: number;
+}
+
+export interface HomepageContentConfig {
+  whyBadge: string;
+  whySubtitle: string;
+  whyHeading: string;
+  whyDescription: string;
+  whyCtaLabel: string;
+  whyRows: WhyChooseRow[];
+  storyBadge: string;
+  storyHeading: string;
+  storyHighlight: string;
+  storyBody: string;
+  storyCtaLabel: string;
+  storyImageUrl: string;
+  journeyBadge: string;
+  journeyHeading: string;
+  journeyDescription: string;
+  journeySteps: JourneyStep[];
+  facebookUrl: string;
+  feedbackHeading: string;
+  feedbackSubtitle: string;
+  newsletterHeading: string;
+  newsletterSubtitle: string;
+  newsletterPlaceholder: string;
+  newsletterButtonLabel: string;
+  collectionCards: CollectionCardConfig[];
+}
+
+export interface SocialLinksConfig {
+  facebook: string;
+  instagram: string;
+  youtube: string;
+  tiktok: string;
+  x: string;
+}
+
+export interface PolicyPagesConfig {
+  privacy: string;
+  refund: string;
+  shipping: string;
 }
 
 export interface WhatsAppSettings {
@@ -216,6 +284,10 @@ export interface StoreSettings {
   pixels: PixelSettings;
   activeThemeId?: string;
   openingGateEnabled?: boolean;
+  featuredProductIds?: number[];
+  homepageContent?: HomepageContentConfig;
+  socialLinks?: SocialLinksConfig;
+  policyPages?: PolicyPagesConfig;
 }
 
 export interface ProductReview {
@@ -224,10 +296,18 @@ export interface ProductReview {
   productTitle: string;
   rating: number;
   authorName: string;
+  email?: string;
   comment: string;
   approved: boolean;
+  verified?: boolean;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface NewsletterSubscriber {
+  id: string;
+  email: string;
+  createdAt: string;
 }
 
 export interface DiscountCode {

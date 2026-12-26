@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Loader2,
-  MessageCircle,
   Minus,
   Plus,
   ShieldCheck,
@@ -11,7 +10,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
-import { apiFetch, buildWhatsAppUrl, getVisitorSessionId, isStaticMode } from '../lib/api';
+import { apiFetch, getVisitorSessionId, isStaticMode } from '../lib/api';
 import {
   formatAED,
   formatAEDFull,
@@ -236,7 +235,7 @@ export function QuickCheckoutModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#0B132B]/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-[#0A0A0A]/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-checkout-title"
@@ -244,16 +243,16 @@ export function QuickCheckoutModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="animate-modal-in flex max-h-[94svh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-[#F4F6FA] text-[#0F172A] shadow-2xl sm:rounded-3xl">
-        {/* Header */}
-        <div className="hero-stage-3d flex items-center justify-between px-5 py-4 text-white">
-          <div>
-            <h2 id="quick-checkout-title" className="font-display text-xl font-extrabold leading-tight text-white sm:text-2xl">
-              {confirmedOrder ? 'Order Confirmed!' : 'Quick COD Checkout'}
+      <div className="animate-modal-in flex max-h-[94svh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-[#F5F5F3] text-[#0A0A0A] shadow-2xl sm:rounded-3xl">
+        {/* Header — Crisp Jet Black with Gold Accent Border */}
+        <div className="flex items-center justify-between border-b-2 border-[#FFC107] bg-[#0A0A0A] px-4 py-4 text-white sm:px-5">
+          <div className="min-w-0 pr-3">
+            <h2 id="quick-checkout-title" className="font-editorial text-xl font-bold leading-tight text-white sm:text-2xl">
+              {confirmedOrder ? 'Order Confirmed!' : 'Your Cart & COD Checkout'}
             </h2>
             {!confirmedOrder && (
-              <p className="mt-0.5 text-xs font-medium text-blue-200/90">
-                FREE Cash on Delivery · {formatAED(0)} Fee · All 7 UAE Emirates
+              <p className="mt-0.5 text-xs font-medium text-[#FFC107]">
+                FREE Cash on Delivery · 3–5 Days · All 7 UAE Emirates
               </p>
             )}
           </div>
@@ -261,7 +260,7 @@ export function QuickCheckoutModal({
             type="button"
             onClick={onClose}
             aria-label="Close checkout"
-            className="btn-3d-glass flex h-9 w-9 items-center justify-center rounded-xl"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/12 text-white transition hover:border-[#FFC107] hover:bg-[#FFC107] hover:text-[#0A0A0A]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -274,7 +273,7 @@ export function QuickCheckoutModal({
               <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-[#059669]">
                 <CheckCircle2 className="h-9 w-9" />
               </div>
-              <h3 className="font-display text-2xl font-extrabold text-[#0F172A] sm:text-3xl">
+              <h3 className="font-editorial text-2xl font-bold text-[#0A0A0A] sm:text-3xl">
                 Thank You, {confirmedOrder.customerName}!
               </h3>
               <p className="mt-1 text-sm font-medium text-[#475569]">
@@ -284,10 +283,10 @@ export function QuickCheckoutModal({
               <div className="panel-3d mt-5 rounded-2xl p-4 text-left">
                 <div className="flex items-center justify-between border-b border-slate-200/80 pb-3">
                   <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#64748B]">Order Number</div>
-                    <div className="font-mono text-lg font-extrabold text-[#1D4ED8]">{confirmedOrder.orderNumber}</div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">Order Number</div>
+                    <div className="font-mono text-lg font-extrabold text-[#B88400]">{confirmedOrder.orderNumber}</div>
                   </div>
-                  <span className="rounded-lg bg-blue-50 px-2.5 py-1 text-xs font-bold text-[#1D4ED8]">
+                  <span className="rounded-lg bg-[#FFF8DC] px-2.5 py-1 text-xs font-bold text-[#0A0A0A] ring-1 ring-[#FFC107]">
                     {confirmedOrder.status}
                   </span>
                 </div>
@@ -314,7 +313,7 @@ export function QuickCheckoutModal({
                       {confirmedOrder.shippingFils === 0 ? 'FREE' : formatAEDFull(confirmedOrder.shippingFils)}
                     </span>
                   </div>
-                  <div className="flex items-center justify-between border-t border-slate-200/80 pt-2 text-base font-extrabold text-[#0F172A]">
+                  <div className="flex items-center justify-between border-t border-slate-200/80 pt-2 text-base font-extrabold text-[#0A0A0A]">
                     <span>Total to Pay on Delivery</span>
                     <span className="tabular-nums">{formatAEDFull(confirmedOrder.totalFils)}</span>
                   </div>
@@ -326,41 +325,17 @@ export function QuickCheckoutModal({
                 </div>
               </div>
 
-              {(() => {
-                const lines = [
-                  `Order Receipt — ${settings.storeName}`,
-                  `Order #: ${confirmedOrder.orderNumber}`,
-                  `Name: ${confirmedOrder.customerName}`,
-                  `Phone: ${confirmedOrder.customerPhone}`,
-                  `Address: ${confirmedOrder.deliveryAddress}`,
-                  '',
-                  'Items:',
-                  ...confirmedOrder.items.map(
-                    (it) =>
-                      `- ${it.quantity} × ${it.productTitle}${it.bundleLabel ? ` (${it.bundleLabel})` : ''} = ${formatAEDFull(it.lineTotalFils)}`,
-                  ),
-                  confirmedOrder.discountFils > 0
-                    ? `Discount (${confirmedOrder.couponCode}): -${formatAEDFull(confirmedOrder.discountFils)}`
-                    : null,
-                  `Delivery: ${confirmedOrder.shippingFils === 0 ? 'FREE' : formatAEDFull(confirmedOrder.shippingFils)}`,
-                  `Total (Cash on Delivery): ${formatAEDFull(confirmedOrder.totalFils)}`,
-                ].filter(Boolean);
-                const msg = lines.join('\n');
-                const receiptHref =
-                  buildWhatsAppUrl(settings.whatsapp.phone, msg) ||
-                  `https://wa.me/?text=${encodeURIComponent(msg)}`;
-                return (
-                  <a
-                    href={receiptHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="mt-4 inline-flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-[#25D366] text-sm font-bold text-white shadow-md transition hover:bg-[#1fb959]"
-                  >
-                    <MessageCircle className="h-5 w-5" />
-                    Send Order Receipt on WhatsApp
-                  </a>
-                );
-              })()}
+              <div className="mt-4 rounded-xl border border-[#F5B400]/15 bg-[#FAF9F6] p-3.5 text-center text-xs leading-relaxed text-[#0A0A0A]">
+                Estimated delivery: <strong>3–5 business days</strong> across UAE · 7-day easy returns.
+                Need help? Email{' '}
+                <a
+                  href={`mailto:${settings.contactEmail || 'Martdubaishop@gmail.com'}`}
+                  className="font-bold underline"
+                >
+                  {settings.contactEmail || 'Martdubaishop@gmail.com'}
+                </a>
+                .
+              </div>
 
               <button
                 type="button"
@@ -392,43 +367,43 @@ export function QuickCheckoutModal({
                   const lineTotal = qItem ? qItem.lineTotalFils : it.lineTotalFils;
                   const savings = qItem ? qItem.bundleSavingsFils : Math.max(0, it.regularTotalFils - it.lineTotalFils);
                   return (
-                    <div key={it.key} className="panel-3d flex items-center gap-3 rounded-2xl p-3">
-                      <div className="stage-3d-pedestal flex h-16 w-14 shrink-0 items-center justify-center rounded-xl p-1">
+                    <div key={it.key} className="flex items-center gap-3 rounded-2xl border border-black/8 bg-white p-3 shadow-xs">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#F5F5F3] p-1">
                         {it.imageUrl ? (
                           <img
                             src={it.imageUrl}
                             alt={it.title}
-                            className="h-full w-full object-contain"
+                            className="h-full w-full rounded-lg object-cover"
                             referrerPolicy="no-referrer"
                           />
-                        ) : it.foilIndex !== null ? (
-                          <span className={`foil-pack foil-f${it.foilIndex} h-full`} />
-                        ) : null}
+                        ) : (
+                          <Tag className="h-5 w-5 text-[#71717A]" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-bold text-[#0F172A]">{it.title}</div>
-                        <div className="mt-0.5 text-xs font-medium text-[#64748B]">
+                        <div className="truncate text-sm font-bold text-[#0A0A0A]">{it.title}</div>
+                        <div className="mt-0.5 truncate text-xs font-medium text-[#52525B]">
                           {it.bundleLabel ? it.bundleLabel : `${it.bundleQuantity} unit`}
                           {it.variantName ? ` · ${it.variantName}` : ''}
                         </div>
                         <div className="mt-1.5 flex items-center gap-2">
-                          <div className="inline-flex items-center rounded-lg border border-slate-200 bg-[#F4F6FA]">
+                          <div className="inline-flex items-center rounded-lg border border-black/15 bg-[#F5F5F3]">
                             <button
                               type="button"
                               onClick={() => onUpdatePacks(it.key, -1)}
                               aria-label="Decrease quantity"
-                              className="flex h-7 w-7 items-center justify-center rounded-l-lg hover:bg-slate-200/70"
+                              className="flex h-7 w-7 items-center justify-center rounded-l-lg text-[#0A0A0A] hover:bg-[#FFC107]/40"
                             >
                               <Minus className="h-3.5 w-3.5" />
                             </button>
-                            <span className="min-w-[24px] text-center text-xs font-bold tabular-nums">
+                            <span className="min-w-[26px] text-center text-xs font-bold text-[#0A0A0A] tabular-nums">
                               {it.packs}
                             </span>
                             <button
                               type="button"
                               onClick={() => onUpdatePacks(it.key, 1)}
                               aria-label="Increase quantity"
-                              className="flex h-7 w-7 items-center justify-center rounded-r-lg hover:bg-slate-200/70"
+                              className="flex h-7 w-7 items-center justify-center rounded-r-lg text-[#0A0A0A] hover:bg-[#FFC107]/40"
                             >
                               <Plus className="h-3.5 w-3.5" />
                             </button>
@@ -437,16 +412,16 @@ export function QuickCheckoutModal({
                             type="button"
                             onClick={() => onRemoveItem(it.key)}
                             aria-label="Remove item"
-                            className="text-slate-400 transition hover:text-rose-600"
+                            className="rounded-lg p-1 text-[#71717A] transition hover:bg-red-50 hover:text-[#DC2626]"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
                       <div className="shrink-0 text-right">
-                        <div className="tabular-nums text-sm font-extrabold text-[#0F172A]">{formatAEDFull(lineTotal)}</div>
+                        <div className="tabular-nums text-sm font-extrabold text-[#0A0A0A]">{formatAEDFull(lineTotal)}</div>
                         {savings > 0 && (
-                          <div className="text-[11px] font-bold text-[#059669]">
+                          <div className="mt-0.5 text-[11px] font-bold text-[#DC2626]">
                             Save {formatAEDFull(savings)}
                           </div>
                         )}
@@ -459,7 +434,7 @@ export function QuickCheckoutModal({
               {/* Coupon input */}
               <div className="panel-3d rounded-2xl p-3">
                 <div className="flex items-center gap-2">
-                  <Tag className="h-4 w-4 shrink-0 text-[#1D4ED8]" />
+                  <Tag className="h-4 w-4 shrink-0 text-[#F5B400]" />
                   <input
                     type="text"
                     value={couponInput}
@@ -480,7 +455,7 @@ export function QuickCheckoutModal({
                       type="button"
                       onClick={handleApplyCoupon}
                       disabled={!couponInput.trim() || quoting}
-                      className="rounded-lg bg-[#0F172A] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#1D4ED8] disabled:opacity-40"
+                      className="rounded-lg bg-[#0A0A0A] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#FFC107] hover:text-[#0A0A0A] disabled:opacity-40"
                     >
                       Apply
                     </button>
@@ -494,9 +469,9 @@ export function QuickCheckoutModal({
               </div>
 
               {/* Delivery details with Emirates dropdown + unrestricted Address field */}
-              <div className="panel-3d space-y-3 rounded-2xl p-4">
-                <div className="text-xs font-bold uppercase tracking-wider text-[#1D4ED8]">
-                  Delivery Details (Cash on Delivery)
+              <div className="space-y-3 rounded-2xl border border-black/8 bg-white p-4 shadow-xs">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
+                  Delivery Details <span className="text-[#DC2626]">(Cash on Delivery)</span>
                 </div>
                 <div>
                   <label htmlFor="cod-name" className="mb-1 block text-xs font-bold text-[#334155]">
@@ -510,7 +485,7 @@ export function QuickCheckoutModal({
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="e.g. Tariq Al Mansoori"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
                   />
                 </div>
                 <div>
@@ -525,7 +500,7 @@ export function QuickCheckoutModal({
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="e.g. 050 123 4567"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
                   />
                 </div>
                 <div>
@@ -540,7 +515,7 @@ export function QuickCheckoutModal({
                       setEmirate(e.target.value);
                       if (error === 'Please select your Emirate.') setError(null);
                     }}
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium text-[#0F172A] outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium text-[#0A0A0A] outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
                   >
                     <option value="">Select your Emirate</option>
                     {UAE_EMIRATES.map((em) => (
@@ -561,7 +536,7 @@ export function QuickCheckoutModal({
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}
                     placeholder="Enter your delivery address"
-                    className="w-full resize-none rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-sm font-medium outline-none transition focus:border-[#1D4ED8] focus:bg-white focus:ring-2 focus:ring-[#1D4ED8]/20"
+                    className="w-full resize-none rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 py-2.5 text-sm font-medium outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
                   />
                 </div>
               </div>
@@ -582,7 +557,7 @@ export function QuickCheckoutModal({
               <div className="panel-3d space-y-1.5 rounded-2xl px-4 py-3 text-sm">
                 <div className="flex justify-between text-[#475569]">
                   <span>Subtotal</span>
-                  <span className="tabular-nums font-bold text-[#0F172A]">{formatAEDFull(displaySubtotal)}</span>
+                  <span className="tabular-nums font-bold text-[#0A0A0A]">{formatAEDFull(displaySubtotal)}</span>
                 </div>
                 {quote && quote.bundleSavingsFils > 0 && (
                   <div className="flex justify-between text-[#059669]">
@@ -606,7 +581,7 @@ export function QuickCheckoutModal({
                   <span>Cash on Delivery Fee</span>
                   <span className="font-bold text-[#059669]">FREE ({formatAEDFull(0)})</span>
                 </div>
-                <div className="flex justify-between border-t border-slate-200/80 pt-2 text-base font-extrabold text-[#0F172A]">
+                <div className="flex justify-between border-t border-slate-200/80 pt-2 text-base font-extrabold text-[#0A0A0A]">
                   <span>Final Total</span>
                   <span className="tabular-nums">{formatAEDFull(displayTotal)}</span>
                 </div>
@@ -623,12 +598,12 @@ export function QuickCheckoutModal({
 
         {/* Footer CTA */}
         {!confirmedOrder && items.length > 0 && (
-          <div className="border-t border-slate-200/80 bg-white px-5 py-3.5">
+          <div className="border-t border-black/10 bg-white px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5">
             <button
               type="submit"
               form="quick-cod-form"
               disabled={submitting || quoting}
-              className="btn-3d flex h-13 w-full items-center justify-center gap-2 rounded-2xl text-base font-bold disabled:opacity-55"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#FFC107] text-sm font-black text-[#0A0A0A] shadow-md transition hover:bg-[#ffca28] disabled:opacity-55 sm:h-13 sm:text-base"
             >
               {submitting ? (
                 <>

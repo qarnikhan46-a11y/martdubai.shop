@@ -8,11 +8,13 @@ import {
   ExternalLink,
   Loader2,
   Plus,
+  RefreshCw,
   Trash2,
   Upload,
   X,
 } from 'lucide-react';
 import { apiFetch, buildWhatsAppUrl, uploadImageFile } from '../lib/api';
+import { replaceCatalogWithShopifyImport } from '../lib/firebaseStore';
 import { getCurrencyByCode, GLOBAL_CURRENCIES } from '../shared/currencies';
 import { ImageDropZone } from './ImageDropZone';
 import {
@@ -48,7 +50,25 @@ export function AdminProductsPanel({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [confirmSyncCatalog, setConfirmSyncCatalog] = useState(false);
+  const [syncingCatalog, setSyncingCatalog] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState('');
+
+  const handleSyncCsvCatalog = async () => {
+    setSyncingCatalog(true);
+    try {
+      const res = await replaceCatalogWithShopifyImport();
+      setConfirmSyncCatalog(false);
+      notify(
+        `Catalog replaced: ${res.importedCategories} collections & ${res.importedProducts} products synced (removed ${res.deletedProducts} old products).`,
+      );
+      await onChanged();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to sync CSV catalog', true);
+    } finally {
+      setSyncingCatalog(false);
+    }
+  };
 
   const openNew = () => {
     setImageUrlInput('');
@@ -337,14 +357,49 @@ export function AdminProductsPanel({
           <h2 className="text-xl font-bold text-slate-900">Products</h2>
           <p className="text-sm text-slate-500">Manage inventory, AED pricing, images, variants, SEO, and quantity bundles.</p>
         </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#008060] px-4 text-sm font-semibold text-white transition hover:bg-[#006e52]"
-        >
-          <Plus className="h-4 w-4" />
-          Add product
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          {confirmSyncCatalog ? (
+            <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#FFC107] bg-[#0A0A0A] px-3 py-2 text-white shadow-md">
+              <span className="text-xs font-semibold text-zinc-100">
+                Delete ALL old products/collections &amp; load 8 collections + 39 CSV products?
+              </span>
+              <button
+                type="button"
+                disabled={syncingCatalog}
+                onClick={handleSyncCsvCatalog}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FFC107] px-3 text-xs font-black text-[#0A0A0A] hover:bg-[#ffca28] disabled:opacity-60"
+              >
+                {syncingCatalog ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                {syncingCatalog ? 'Replacing...' : 'Yes, Replace Now'}
+              </button>
+              <button
+                type="button"
+                disabled={syncingCatalog}
+                onClick={() => setConfirmSyncCatalog(false)}
+                className="h-8 rounded-lg border border-white/25 bg-white/10 px-2.5 text-xs font-semibold text-white hover:bg-white/20"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmSyncCatalog(true)}
+              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#FFC107] px-4 text-sm font-black text-[#0A0A0A] shadow-sm transition hover:bg-[#ffca28]"
+            >
+              <RefreshCw className="h-4 w-4" />
+              Sync CSV Catalog (8 Collections · 39 Products)
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={openNew}
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#008060] px-4 text-sm font-semibold text-white transition hover:bg-[#006e52]"
+          >
+            <Plus className="h-4 w-4" />
+            Add product
+          </button>
+        </div>
       </div>
 
       <div className="rounded-xl border border-slate-200 bg-white">
@@ -1061,6 +1116,24 @@ export function AdminCollectionsPanel({
   const [saving, setSaving] = useState(false);
   const [uploadingCatImg, setUploadingCatImg] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [confirmSyncCollections, setConfirmSyncCollections] = useState(false);
+  const [syncingCollections, setSyncingCollections] = useState(false);
+
+  const handleSyncCatalog = async () => {
+    setSyncingCollections(true);
+    try {
+      const res = await replaceCatalogWithShopifyImport();
+      setConfirmSyncCollections(false);
+      notify(
+        `Replaced catalog: ${res.importedCategories} collections & ${res.importedProducts} products synced (deleted ${res.deletedProducts} old products & ${res.deletedCategories} old collections).`,
+      );
+      await onChanged();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Sync failed', true);
+    } finally {
+      setSyncingCollections(false);
+    }
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1118,9 +1191,44 @@ export function AdminCollectionsPanel({
 
   return (
     <div className="space-y-5">
-      <div>
-        <h2 className="text-xl font-bold text-slate-900">Categories / Collections</h2>
-        <p className="text-sm text-slate-500">Add, edit, upload images for, or delete your store categories. All active categories appear in the Homepage Categories section.</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">Categories / Collections</h2>
+          <p className="text-sm text-slate-500">Add, edit, upload images for, or sync all 8 collections &amp; 39 CSV products in one click.</p>
+        </div>
+        {confirmSyncCollections ? (
+          <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#FFC107] bg-[#0A0A0A] px-3 py-2 text-white shadow-md">
+            <span className="text-xs font-semibold text-zinc-100">
+              Delete ALL old items &amp; load 8 collections + 39 CSV products?
+            </span>
+            <button
+              type="button"
+              disabled={syncingCollections}
+              onClick={handleSyncCatalog}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FFC107] px-3 text-xs font-black text-[#0A0A0A] hover:bg-[#ffca28] disabled:opacity-60"
+            >
+              {syncingCollections ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+              {syncingCollections ? 'Replacing...' : 'Yes, Replace Now'}
+            </button>
+            <button
+              type="button"
+              disabled={syncingCollections}
+              onClick={() => setConfirmSyncCollections(false)}
+              className="h-8 rounded-lg border border-white/25 bg-white/10 px-2.5 text-xs font-semibold text-white hover:bg-white/20"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setConfirmSyncCollections(true)}
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#FFC107] px-4 text-sm font-black text-[#0A0A0A] shadow-sm transition hover:bg-[#ffca28]"
+          >
+            <RefreshCw className="h-4 w-4" />
+            Load 8 Collections &amp; 39 CSV Products
+          </button>
+        )}
       </div>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <form onSubmit={handleSave} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5">

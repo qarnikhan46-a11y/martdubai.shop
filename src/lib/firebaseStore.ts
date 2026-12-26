@@ -26,6 +26,7 @@ import {
   type DealSectionItem,
   type DiscountCode,
   type LiveVisitorsSnapshot,
+  type NewsletterSubscriber,
   type Order,
   type OrderItem,
   type OrderStatus,
@@ -76,6 +77,17 @@ export async function computeTrackKey(orderNumber: string, phone: string): Promi
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
+
+async function computeEmailHash(email: string): Promise<string> {
+  const raw = email.trim().toLowerCase();
+  const buf = new TextEncoder().encode(`newsletter:${raw}`);
+  const digest = await crypto.subtle.digest('SHA-256', buf);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 function stripUndefined<T extends Record<string, any>>(obj: T): T {
   const out: Record<string, any> = {};
@@ -231,6 +243,12 @@ function docToSettings(raw: any): { settings: StoreSettings; heroProductIds: num
     whatsapp: rest.whatsapp || STOREFRONT_FALLBACK.settings.whatsapp,
     pixels: rest.pixels || STOREFRONT_FALLBACK.settings.pixels,
     openingGateEnabled: rest.openingGateEnabled !== false,
+    featuredProductIds: Array.isArray(rest.featuredProductIds)
+      ? rest.featuredProductIds.map((id: any) => Number(id)).filter((n: number) => Number.isFinite(n) && n > 0).slice(0, 2)
+      : [],
+    homepageContent: rest.homepageContent || undefined,
+    socialLinks: rest.socialLinks || undefined,
+    policyPages: rest.policyPages || undefined,
   };
   return {
     settings: merged,
@@ -389,6 +407,77 @@ export async function seedInitialStoreToFirebase(): Promise<void> {
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'store/settings');
   }
+}
+
+export async function replaceCatalogWithShopifyImport(): Promise<{
+  deletedProducts: number;
+  deletedCategories: number;
+  importedProducts: number;
+  importedCategories: number;
+}> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Only the verified store owner can replace the store catalog.');
+  }
+
+  const [oldProdSnap, oldCatSnap] = await Promise.all([
+    getDocs(query(collection(db, 'products'), limit(200))),
+    getDocs(query(collection(db, 'categories'), limit(100))),
+  ]);
+
+  // Delete all old products and categories in safe batches
+  const deleteOps: Array<{ ref: ReturnType<typeof doc> }> = [
+    ...oldProdSnap.docs.map((d) => ({ ref: d.ref })),
+    ...oldCatSnap.docs.map((d) => ({ ref: d.ref })),
+  ];
+
+  for (let i = 0; i < deleteOps.length; i += 400) {
+    const b = writeBatch(db);
+    for (const op of deleteOps.slice(i, i + 400)) {
+      b.delete(op.ref);
+    }
+    await b.commit();
+  }
+
+  // Write the exact 8 categories and 39 imported products + updated store settings
+  const writeBatch1 = writeBatch(db);
+  for (const c of STOREFRONT_FALLBACK.categories) {
+    writeBatch1.set(doc(db, 'categories', String(c.id)), {
+      id: c.id,
+      name: c.name,
+      slug: c.slug,
+      description: c.description || '',
+      imageUrl: c.imageUrl || '',
+      sortOrder: c.sortOrder || 0,
+      isActive: c.isActive !== false,
+      updatedAt: serverTimestamp(),
+    });
+  }
+  for (const p of STOREFRONT_FALLBACK.products) {
+    writeBatch1.set(doc(db, 'products', String(p.id)), sanitizeProductForDoc(p));
+  }
+
+  const heroIds = STOREFRONT_FALLBACK.heroProducts.map((p) => p.id);
+  writeBatch1.set(doc(db, 'store', 'settings'), {
+    ...STOREFRONT_FALLBACK.settings,
+    contactPhone: '',
+    whatsapp: { enabled: false, phone: '', defaultMessage: '', position: 'bottom-right' },
+    heroProductIds: heroIds,
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await writeBatch1.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'products');
+  }
+
+  return {
+    deletedProducts: oldProdSnap.size,
+    deletedCategories: oldCatSnap.size,
+    importedProducts: STOREFRONT_FALLBACK.products.length,
+    importedCategories: STOREFRONT_FALLBACK.categories.length,
+  };
 }
 
 export async function computeQuoteFromFirebase(
@@ -916,13 +1005,14 @@ export async function handleFirebaseApiRequest<T = any>(
   }
 
   if (pathname === '/api/reviews' && method === 'POST') {
-    const productId = Math.round(Number(body.productId));
+    const productId = Math.round(Number(body.productId ?? 0));
     const rating = Math.round(Number(body.rating));
     const authorName = String(body.authorName || '').trim().slice(0, 80);
+    const email = String(body.email || '').trim().toLowerCase().slice(0, 160);
     const comment = String(body.comment || '').trim().slice(0, 800);
-    const productTitle = String(body.productTitle || '').trim().slice(0, 180);
+    const productTitle = String(body.productTitle || 'Store Experience').trim().slice(0, 180);
 
-    if (!Number.isFinite(productId) || productId < 1) {
+    if (!Number.isFinite(productId) || productId < 0) {
       throw new Error('Invalid product selected for review.');
     }
     if (!Number.isFinite(rating) || rating < 1 || rating > 5) {
@@ -931,11 +1021,18 @@ export async function handleFirebaseApiRequest<T = any>(
     if (authorName.length < 2) {
       throw new Error('Please enter your name (at least 2 characters).');
     }
+    if (email && !EMAIL_RE.test(email)) {
+      throw new Error('Please enter a valid email address.');
+    }
+    if (body.requireEmail && !EMAIL_RE.test(email)) {
+      throw new Error('Please enter a valid email address.');
+    }
     if (comment.length < 5) {
       throw new Error('Please write a short review (at least 5 characters).');
     }
 
     const id = nextNumericId();
+    const idStr = String(id);
     const payload = {
       id,
       productId,
@@ -948,7 +1045,16 @@ export async function handleFirebaseApiRequest<T = any>(
       updatedAt: serverTimestamp(),
     };
     try {
-      await setDoc(doc(db, 'reviews', String(id)), payload);
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'reviews', idStr), payload);
+      if (email && EMAIL_RE.test(email)) {
+        batch.set(doc(db, 'reviewContacts', idStr), {
+          reviewId: idStr,
+          email,
+          createdAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
     } catch (err) {
       handleFirestoreError(err, OperationType.CREATE, `reviews/${id}`);
     }
@@ -960,6 +1066,29 @@ export async function handleFirebaseApiRequest<T = any>(
         updatedAt: new Date().toISOString(),
       },
     } as T;
+  }
+
+  // ---- NEWSLETTER (PII-isolated, SHA-256 doc ID prevents duplicates) ----
+  if (pathname === '/api/newsletter' && method === 'POST') {
+    const email = String(body.email || '').trim().toLowerCase().slice(0, 160);
+    if (!EMAIL_RE.test(email)) {
+      throw new Error('Please enter a valid email address.');
+    }
+    const subId = await computeEmailHash(email);
+    try {
+      await setDoc(doc(db, 'newsletterSubscribers', subId), {
+        email,
+        createdAt: serverTimestamp(),
+      });
+      return { ok: true, duplicate: false, message: 'Thank you for subscribing!' } as T;
+    } catch (err: any) {
+      const msg = String(err?.message || err?.code || '').toLowerCase();
+      // Since update/overwrite is denied by rules, a permission-denied on an existing hash ID means already subscribed.
+      if (msg.includes('permission') || msg.includes('already-exists')) {
+        return { ok: true, duplicate: true, message: 'You are already subscribed to our community!' } as T;
+      }
+      handleFirestoreError(err, OperationType.CREATE, `newsletterSubscribers/${subId}`);
+    }
   }
 
   // ---- ADMIN UPLOAD (compressed data URL <= 190KB or HTTPS URL hint) ----
@@ -1441,30 +1570,37 @@ export async function handleFirebaseApiRequest<T = any>(
     return { settings, banners } as T;
   }
 
-  const pickSettings = (s: StoreSettings, heroIds: number[]) => ({
-    storeName: String(s.storeName || 'MART DUBAI.SHOP').slice(0, 100),
-    websiteTitle: String(s.websiteTitle || s.storeName || '').slice(0, 160),
-    logoUrl: String(s.logoUrl || '').slice(0, 200000),
-    announcementEnabled: Boolean(s.announcementEnabled),
-    announcementText: String(s.announcementText || '').slice(0, 300),
-    contactEmail: String(s.contactEmail || '').slice(0, 160),
-    contactPhone: String(s.contactPhone || '').slice(0, 40),
-    contactAddress: String(s.contactAddress || '').slice(0, 300),
-    footerAbout: String(s.footerAbout || '').slice(0, 600),
-    footerCopyright: String(s.footerCopyright || '').slice(0, 200),
-    currency: String(s.currency || 'AED').slice(0, 10),
-    currencyLabel: String(s.currencyLabel || 'AED').slice(0, 16),
-    shippingFeeFils: Math.max(0, Math.round(Number(s.shippingFeeFils) || 0)),
-    freeDeliveryLabel: String(s.freeDeliveryLabel || '').slice(0, 120),
-    codBadgeText: String(s.codBadgeText || '').slice(0, 120),
-    sections: Array.isArray(s.sections) ? s.sections.slice(0, 20) : [],
-    whatsapp: s.whatsapp || { enabled: false, phone: '', defaultMessage: '', position: 'bottom-right' },
-    pixels: s.pixels || STOREFRONT_FALLBACK.settings.pixels,
-    heroProductIds: heroIds.slice(0, 40),
-    activeThemeId: String(s.activeThemeId || 'sapphire-3d').slice(0, 40),
-    openingGateEnabled: s.openingGateEnabled !== false,
-    updatedAt: serverTimestamp(),
-  });
+  const pickSettings = (s: StoreSettings, heroIds: number[]) =>
+    stripUndefined({
+      storeName: String(s.storeName || 'MART DUBAI.SHOP').slice(0, 100),
+      websiteTitle: String(s.websiteTitle || s.storeName || '').slice(0, 160),
+      logoUrl: String(s.logoUrl || '').slice(0, 200000),
+      announcementEnabled: Boolean(s.announcementEnabled),
+      announcementText: String(s.announcementText || '').slice(0, 300),
+      contactEmail: String(s.contactEmail || '').slice(0, 160),
+      contactPhone: String(s.contactPhone || '').slice(0, 40),
+      contactAddress: String(s.contactAddress || '').slice(0, 300),
+      footerAbout: String(s.footerAbout || '').slice(0, 600),
+      footerCopyright: String(s.footerCopyright || '').slice(0, 200),
+      currency: String(s.currency || 'AED').slice(0, 10),
+      currencyLabel: String(s.currencyLabel || 'AED').slice(0, 16),
+      shippingFeeFils: Math.max(0, Math.round(Number(s.shippingFeeFils) || 0)),
+      freeDeliveryLabel: String(s.freeDeliveryLabel || '').slice(0, 120),
+      codBadgeText: String(s.codBadgeText || '').slice(0, 120),
+      sections: Array.isArray(s.sections) ? s.sections.slice(0, 24) : [],
+      whatsapp: s.whatsapp || { enabled: false, phone: '', defaultMessage: '', position: 'bottom-right' },
+      pixels: s.pixels || STOREFRONT_FALLBACK.settings.pixels,
+      heroProductIds: heroIds.slice(0, 40),
+      featuredProductIds: Array.isArray(s.featuredProductIds)
+        ? s.featuredProductIds.map((id) => Math.round(Number(id))).filter((n) => Number.isFinite(n) && n > 0).slice(0, 2)
+        : [],
+      homepageContent: s.homepageContent ? stripUndefined(s.homepageContent as any) : undefined,
+      socialLinks: s.socialLinks ? stripUndefined(s.socialLinks as any) : undefined,
+      policyPages: s.policyPages ? stripUndefined(s.policyPages as any) : undefined,
+      activeThemeId: String(s.activeThemeId || 'royal-purple').slice(0, 40),
+      openingGateEnabled: s.openingGateEnabled !== false,
+      updatedAt: serverTimestamp(),
+    });
 
   if (pathname === '/api/admin/settings' && method === 'PUT') {
     const ref = doc(db, 'store', 'settings');
@@ -1483,6 +1619,18 @@ export async function handleFirebaseApiRequest<T = any>(
       ? body.productIds.map((id: any) => Math.round(Number(id))).filter((n: number) => Number.isFinite(n) && n > 0).slice(0, 40)
       : [];
     await setDoc(ref, pickSettings(prev.settings, ids));
+    return { ok: true, productIds: ids } as T;
+  }
+
+  if (pathname === '/api/admin/featured-products' && method === 'PUT') {
+    const ref = doc(db, 'store', 'settings');
+    const snap = await getDoc(ref);
+    const prev = snap.exists() ? docToSettings(snap.data()) : { settings: STOREFRONT_FALLBACK.settings, heroProductIds: [] };
+    const ids: number[] = Array.isArray(body.productIds)
+      ? body.productIds.map((id: any) => Math.round(Number(id))).filter((n: number) => Number.isFinite(n) && n > 0).slice(0, 2)
+      : [];
+    const nextSettings = { ...prev.settings, featuredProductIds: ids };
+    await setDoc(ref, pickSettings(nextSettings, prev.heroProductIds));
     return { ok: true, productIds: ids } as T;
   }
 
@@ -1634,11 +1782,21 @@ export async function handleFirebaseApiRequest<T = any>(
     return { visitors } as T;
   }
 
-  // ---- ADMIN REVIEWS ----
+  // ---- ADMIN REVIEWS (with private contact emails merged admin-only) ----
   if (pathname === '/api/admin/reviews' && method === 'GET') {
     try {
-      const snap = await getDocs(query(collection(db, 'reviews'), limit(200)));
-      const reviews: ProductReview[] = snap.docs
+      const [revSnap, contactSnap] = await Promise.all([
+        getDocs(query(collection(db, 'reviews'), limit(200))),
+        getDocs(query(collection(db, 'reviewContacts'), limit(200))).catch(() => null),
+      ]);
+      const emailById = new Map<string, string>();
+      if (contactSnap) {
+        for (const d of contactSnap.docs) {
+          const data = d.data();
+          if (data?.email) emailById.set(d.id, String(data.email));
+        }
+      }
+      const reviews: ProductReview[] = revSnap.docs
         .map((d) => {
           const r = d.data();
           return {
@@ -1647,6 +1805,7 @@ export async function handleFirebaseApiRequest<T = any>(
             productTitle: String(r.productTitle || ''),
             rating: Math.min(5, Math.max(1, Math.round(Number(r.rating) || 5))),
             authorName: String(r.authorName || ''),
+            email: emailById.get(d.id) || undefined,
             comment: String(r.comment || ''),
             approved: Boolean(r.approved),
             createdAt: toIso(r.createdAt),
@@ -1663,8 +1822,29 @@ export async function handleFirebaseApiRequest<T = any>(
   const revMatch = pathname.match(/^\/api\/admin\/reviews\/(\d+)$/);
   if (revMatch && method === 'PATCH') {
     try {
+      const ref = doc(db, 'reviews', revMatch[1]);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) throw new Error('Review not found.');
+      const cur = snap.data();
+      await updateDoc(ref, {
+        approved: body.approved !== undefined ? Boolean(body.approved) : Boolean(cur.approved),
+        rating: body.rating !== undefined ? Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5))) : Number(cur.rating) || 5,
+        authorName: body.authorName !== undefined ? String(body.authorName).trim().slice(0, 80) : String(cur.authorName || ''),
+        comment: body.comment !== undefined ? String(body.comment).trim().slice(0, 800) : String(cur.comment || ''),
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `reviews/${revMatch[1]}`);
+    }
+    return { ok: true } as T;
+  }
+  if (revMatch && method === 'PUT') {
+    try {
       await updateDoc(doc(db, 'reviews', revMatch[1]), {
         approved: Boolean(body.approved),
+        rating: Math.min(5, Math.max(1, Math.round(Number(body.rating) || 5))),
+        authorName: String(body.authorName || '').trim().slice(0, 80),
+        comment: String(body.comment || '').trim().slice(0, 800),
         updatedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -1674,9 +1854,39 @@ export async function handleFirebaseApiRequest<T = any>(
   }
   if (revMatch && method === 'DELETE') {
     try {
-      await deleteDoc(doc(db, 'reviews', revMatch[1]));
+      const batch = writeBatch(db);
+      batch.delete(doc(db, 'reviews', revMatch[1]));
+      batch.delete(doc(db, 'reviewContacts', revMatch[1]));
+      await batch.commit();
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `reviews/${revMatch[1]}`);
+    }
+    return { ok: true } as T;
+  }
+
+  // ---- ADMIN NEWSLETTER SUBSCRIBERS ----
+  if (pathname === '/api/admin/newsletter' && method === 'GET') {
+    try {
+      const snap = await getDocs(query(collection(db, 'newsletterSubscribers'), limit(500)));
+      const subscribers: NewsletterSubscriber[] = snap.docs
+        .map((d) => ({
+          id: d.id,
+          email: String(d.data().email || ''),
+          createdAt: toIso(d.data().createdAt),
+        }))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      return { subscribers } as T;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'newsletterSubscribers');
+    }
+  }
+
+  const newsDelMatch = pathname.match(/^\/api\/admin\/newsletter\/([a-zA-Z0-9_-]+)$/);
+  if (newsDelMatch && method === 'DELETE') {
+    try {
+      await deleteDoc(doc(db, 'newsletterSubscribers', newsDelMatch[1]));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `newsletterSubscribers/${newsDelMatch[1]}`);
     }
     return { ok: true } as T;
   }

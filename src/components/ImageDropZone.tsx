@@ -102,7 +102,7 @@ export function ImageDropZone({
       onDrop={handleDrop}
       className={`relative rounded-xl border-2 border-dashed transition-all duration-150 ${
         dragging
-          ? 'border-[#1D4ED8] bg-blue-50/80 ring-4 ring-blue-100'
+          ? 'border-[#6500C8] bg-[#F8F5FF]/80 ring-4 ring-[#E9D9FF]'
           : 'border-slate-300 bg-slate-50/70 hover:border-[#008060]'
       } ${isBlocked ? 'opacity-75' : ''} ${className}`}
     >
@@ -132,13 +132,13 @@ export function ImageDropZone({
           ) : (
             <Upload
               className={`${compact ? 'h-4 w-4' : 'h-6 w-6'} transition-transform ${
-                dragging ? 'scale-110 text-[#1D4ED8]' : 'text-slate-400'
+                dragging ? 'scale-110 text-[#6500C8]' : 'text-slate-400'
               }`}
             />
           )}
           <span
             className={`mt-1.5 font-bold ${compact ? 'text-[11px]' : 'text-xs'} ${
-              dragging ? 'text-[#1D4ED8]' : 'text-slate-700'
+              dragging ? 'text-[#6500C8]' : 'text-slate-700'
             }`}
           >
             {uploading ? 'Uploading...' : dragging ? 'Drop image here!' : label}
@@ -150,8 +150,8 @@ export function ImageDropZone({
       )}
 
       {children && dragging && (
-        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center rounded-xl bg-blue-600/10 backdrop-blur-[1px]">
-          <div className="flex items-center gap-2 rounded-xl bg-[#1D4ED8] px-4 py-2 text-xs font-bold text-white shadow-lg">
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center rounded-xl bg-[#6500C8]/10 backdrop-blur-[1px]">
+          <div className="flex items-center gap-2 rounded-xl bg-[#6500C8] px-4 py-2 text-xs font-bold text-white shadow-lg">
             <Upload className="h-4 w-4" />
             <span>Drop {multiple ? 'images' : 'image'} to upload</span>
           </div>

@@ -24,6 +24,10 @@
         "whatsapp": { "type": "object" },
         "pixels": { "type": "object" },
         "heroProductIds": { "type": "array" },
+        "featuredProductIds": { "type": "array" },
+        "homepageContent": { "type": "object" },
+        "socialLinks": { "type": "object" },
+        "policyPages": { "type": "object" },
         "activeThemeId": { "type": "string", "maxLength": 40 },
         "openingGateEnabled": { "type": "boolean" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -228,6 +232,27 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "productId", "rating", "authorName", "comment", "approved", "createdAt", "updatedAt"]
+    },
+    "ReviewContact": {
+      "title": "ReviewContact",
+      "description": "Private reviewer email stored separately from public reviews (Admin-only read).",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "maxLength": 64 },
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["reviewId", "email", "createdAt"]
+    },
+    "NewsletterSubscriber": {
+      "title": "NewsletterSubscriber",
+      "description": "Private newsletter subscriber keyed by SHA-256 hash of lowercase email (Admin-only list/delete).",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "createdAt"]
     }
   },
   "firestore": {
@@ -269,7 +294,15 @@
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
-      "description": "Customer product reviews (public create unapproved, public read approved only, Admin moderates)."
+      "description": "Customer product reviews (public create unapproved, public read approved only, Admin moderates/edits)."
+    },
+    "/reviewContacts/{reviewId}": {
+      "schema": { "$ref": "#/entities/ReviewContact" },
+      "description": "Private reviewer emails isolated from public reviews (Admin-only read/list/delete)."
+    },
+    "/newsletterSubscribers/{subId}": {
+      "schema": { "$ref": "#/entities/NewsletterSubscriber" },
+      "description": "Newsletter subscriber emails keyed by SHA-256 hash (public create, Admin-only list/delete)."
     }
   }
 }
