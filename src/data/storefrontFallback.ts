@@ -40,9 +40,9 @@ export const STOREFRONT_FALLBACK: StorefrontPayload = {
       { id: 'cod_guarantee', label: 'Order Tracking & COD Promise', enabled: true, order: 10 },
     ],
     whatsapp: {
-      enabled: false,
+      enabled: true,
       phone: '',
-      defaultMessage: '',
+      defaultMessage: 'Hi MART DUBAI.SHOP, I have a question about a product.',
       position: 'bottom-right',
     },
     pixels: {

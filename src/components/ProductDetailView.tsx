@@ -26,10 +26,51 @@ import {
   type ProductVariant,
   type StoreSettings,
 } from '../shared/types';
+import {
+  DEFAULT_BUNDLE_TIERS,
+  getEffectiveProductBundles,
+  normalizeCartBundle,
+} from '../shared/bundles';
 import { cleanProductExcerpt, decodeHtmlEntities } from '../lib/text';
 import { FloatingProductCard } from './FloatingProductCard';
 import { ProductReviews } from './ProductReviews';
 import { DeliveryEtaStrip } from './UrgencyBar';
+
+function PackStackGlyph({ count, active }: { count: number; active: boolean }) {
+  const clamped = Math.min(4, Math.max(1, Math.round(count)));
+  return (
+    <span
+      aria-hidden="true"
+      className="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl transition-colors"
+      style={{
+        backgroundColor: active ? 'var(--accent-bright)' : 'var(--surface-soft)',
+        color: active ? 'var(--accent-ink)' : 'var(--ink-secondary)',
+      }}
+    >
+      {clamped === 1 ? (
+        <span className="h-4 w-3.5 rounded-[3px] border-[1.75px] border-current" />
+      ) : (
+        <span className="relative h-5 w-5">
+          {Array.from({ length: clamped }).map((_, idx) => {
+            const spread = clamped === 2 ? 4 : clamped === 3 ? 3 : 2.2;
+            const offset = idx * spread - ((clamped - 1) * spread) / 2;
+            return (
+              <span
+                key={idx}
+                className="absolute left-1/2 top-1/2 h-4 w-3 rounded-[2.5px] border-[1.5px] border-current"
+                style={{
+                  backgroundColor: active ? 'var(--accent-bright)' : 'var(--card-bg)',
+                  transform: `translate(calc(-50% + ${offset}px), calc(-50% - ${offset * 0.45}px))`,
+                  zIndex: idx + 1,
+                }}
+              />
+            );
+          })}
+        </span>
+      )}
+    </span>
+  );
+}
 
 interface ProductDetailViewProps {
   product: Product;
@@ -66,9 +107,16 @@ export function ProductDetailView({
   onSelectProduct,
   onAddAndCheckout,
 }: ProductDetailViewProps) {
-  const activeBundles = product.bundles.filter((b) => b.isActive);
-  const defaultBundle =
-    activeBundles.find((b) => b.isPopular) || activeBundles[0] || null;
+  const initialVariant = product.variants.find((v) => v.isActive) ?? null;
+  const initialBundleInfo = getEffectiveProductBundles(
+    product,
+    initialVariant ? initialVariant.priceFils : product.effectivePriceFils,
+  );
+  const initialBundle = initialBundleInfo.isDefault
+    ? initialBundleInfo.bundles[0] || null
+    : initialBundleInfo.bundles.find((b) => b.isPopular) ||
+      initialBundleInfo.bundles[0] ||
+      null;
 
   const [selectedImage, setSelectedImage] = useState(0);
   const [zoomActive, setZoomActive] = useState(false);
@@ -78,10 +126,10 @@ export function ProductDetailView({
   const touchStartX = useRef<number | null>(null);
   const galleryRef = useRef<HTMLDivElement | null>(null);
   const [selectedBundleId, setSelectedBundleId] = useState<number | null>(
-    defaultBundle?.id ?? null,
+    initialBundle?.id ?? null,
   );
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(
-    product.variants.find((v) => v.isActive)?.id ?? null,
+    initialVariant?.id ?? null,
   );
   const [showStickyBar] = useState(true);
 
@@ -90,12 +138,16 @@ export function ProductDetailView({
     setZoomActive(false);
     setZoomOrigin({ x: 50, y: 50 });
     setQty(1);
-    const nextDefault =
-      product.bundles.find((b) => b.isActive && b.isPopular) ||
-      product.bundles.find((b) => b.isActive) ||
-      null;
+    const nextVariant = product.variants.find((v) => v.isActive) ?? null;
+    const nextInfo = getEffectiveProductBundles(
+      product,
+      nextVariant ? nextVariant.priceFils : product.effectivePriceFils,
+    );
+    const nextDefault = nextInfo.isDefault
+      ? nextInfo.bundles[0] || null
+      : nextInfo.bundles.find((b) => b.isPopular) || nextInfo.bundles[0] || null;
     setSelectedBundleId(nextDefault?.id ?? null);
-    setSelectedVariantId(product.variants.find((v) => v.isActive)?.id ?? null);
+    setSelectedVariantId(nextVariant?.id ?? null);
 
     document.title = product.seoTitle || `${product.title} | ${settings.storeName}`;
     const desc = document.querySelector('meta[name="description"]');
@@ -110,23 +162,53 @@ export function ProductDetailView({
     setZoomOrigin({ x: 50, y: 50 });
   }, [selectedImage]);
 
-  const selectedBundle =
-    activeBundles.find((b) => b.id === selectedBundleId) || null;
   const selectedVariant =
     product.variants.find((v) => v.id === selectedVariantId) || null;
-
   const unitRegular = selectedVariant
     ? selectedVariant.priceFils
     : product.effectivePriceFils;
+
+  const { bundles: activeBundles, isDefault: isDefaultBundles } =
+    getEffectiveProductBundles(product, unitRegular);
+  const selectedBundle =
+    activeBundles.find((b) => b.id === selectedBundleId) ||
+    activeBundles[0] ||
+    null;
+  const cartBundle = normalizeCartBundle(selectedBundle, unitRegular);
+
   const unitPriceTotal = selectedBundle
     ? selectedBundle.totalPriceFils
     : unitRegular;
   const unitItemQty = selectedBundle ? selectedBundle.quantity : 1;
+  const selectedUnitPrice =
+    unitItemQty > 0 ? Math.round(unitPriceTotal / unitItemQty) : unitRegular;
   const totalSelectedItems = unitItemQty * qty;
   const totalLinePrice = unitPriceTotal * qty;
+  const regularTotalLine = unitRegular * totalSelectedItems;
   const currentSavings = selectedBundle
-    ? Math.max(0, unitRegular * totalSelectedItems - totalLinePrice)
+    ? Math.max(0, regularTotalLine - totalLinePrice)
     : 0;
+  const selectedDiscountPct =
+    regularTotalLine > 0 && currentSavings > 0
+      ? Math.round((currentSavings / regularTotalLine) * 100)
+      : 0;
+  const maxDiscountPct = activeBundles.reduce((maxPct, b) => {
+    const reg = unitRegular * b.quantity;
+    if (reg <= 0 || b.totalPriceFils >= reg) return maxPct;
+    return Math.max(maxPct, Math.round(((reg - b.totalPriceFils) / reg) * 100));
+  }, 0);
+  const nextUpgradeBundle =
+    activeBundles.find((b) => b.quantity > unitItemQty && b.totalPriceFils < unitRegular * b.quantity) ||
+    null;
+  const nextUpgradeUnitSave = nextUpgradeBundle
+    ? Math.max(
+        0,
+        selectedUnitPrice - Math.round(nextUpgradeBundle.totalPriceFils / nextUpgradeBundle.quantity),
+      )
+    : 0;
+  const savingsMeterPct =
+    maxDiscountPct > 0 ? Math.min(100, Math.round((selectedDiscountPct / maxDiscountPct) * 100)) : 0;
+
   const inStock = !product.trackInventory || product.stockQty >= totalSelectedItems;
   const maxPacks = product.trackInventory
     ? Math.max(1, Math.floor(product.stockQty / unitItemQty))
@@ -141,6 +223,24 @@ export function ProductDetailView({
             product.regularPriceFils) *
             100,
         )
+      : 0;
+  const bundlePriceActive = Boolean(
+    selectedBundle && selectedBundle.quantity > 1 && selectedUnitPrice < unitRegular,
+  );
+  const heroCompareAtFils = bundlePriceActive
+    ? onSale && product.regularPriceFils > unitRegular
+      ? product.regularPriceFils
+      : unitRegular
+    : onSale
+      ? product.regularPriceFils
+      : 0;
+  const heroSaveFils =
+    heroCompareAtFils > selectedUnitPrice
+      ? heroCompareAtFils - selectedUnitPrice
+      : 0;
+  const heroSavePct =
+    heroCompareAtFils > 0 && heroSaveFils > 0
+      ? Math.round((heroSaveFils / heroCompareAtFils) * 100)
       : 0;
 
   const primaryImg =
@@ -336,19 +436,26 @@ export function ProductDetailView({
             {decodeHtmlEntities(product.title)}
           </h1>
 
-          {/* Price: Bold Gold Current + Red Highlighted Compare-At Price & Savings */}
-          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl border border-black/8 bg-[#FAF9F6] px-4 py-3">
-            <span className="tabular-nums text-3xl font-extrabold text-[#B88400]">
-              {formatAEDFull(unitRegular)}
-            </span>
-            {onSale && (
+          {/* Price: Updates live with active bundle tier */}
+          <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-2xl border border-[var(--ink-line)] bg-[var(--surface-soft)] px-4 py-3">
+            <div className="flex items-baseline gap-1.5">
+              <span className="tabular-nums text-3xl font-extrabold text-[var(--ink)]">
+                {formatAEDFull(selectedUnitPrice)}
+              </span>
+              {bundlePriceActive && (
+                <span className="text-xs font-semibold text-[var(--ink-muted)]">/ item</span>
+              )}
+            </div>
+            {heroCompareAtFils > selectedUnitPrice && (
               <>
-                <span className="tabular-nums text-xl font-semibold text-[#71717A] line-through decoration-[#DC2626] decoration-2">
-                  {formatAEDFull(product.regularPriceFils)}
+                <span className="tabular-nums text-lg font-semibold text-[var(--ink-muted)] line-through decoration-[var(--sale)] decoration-2">
+                  {formatAEDFull(heroCompareAtFils)}
                 </span>
-                <span className="inline-flex items-center rounded-full bg-[#DC2626] px-3 py-1 text-xs font-extrabold uppercase tracking-wide text-white shadow-xs">
-                  Save {formatAEDFull(product.regularPriceFils - product.effectivePriceFils)}
-                  {salePct > 0 ? ` (-${salePct}%)` : ''}
+                <span
+                  className="inline-flex items-center rounded-md px-2.5 py-1 text-[11px] font-extrabold tracking-wide text-white"
+                  style={{ backgroundColor: 'var(--sale)' }}
+                >
+                  Save {formatAEDFull(heroSaveFils)} ({heroSavePct}% off)
                 </span>
               </>
             )}
@@ -384,75 +491,179 @@ export function ProductDetailView({
             </div>
           )}
 
-          {/* Bundle Offers (if any) */}
+          {/* 4-Tier Bundle & Save Section (auto-generated on every product when no custom bundles exist) */}
           {activeBundles.length > 0 && (
-            <div className="mt-6">
-              <div className="mb-2.5 flex items-center justify-between">
-                <span className="text-xs font-bold text-[#0A0A0A]">Choose Bundle &amp; Save</span>
-                <span className="text-xs font-semibold text-[#F5B400]">Bigger savings per pack</span>
+            <section
+              aria-label="Bundle offers"
+              className="mt-6 rounded-2xl border border-[var(--ink-line)] bg-[var(--card-bg)] p-4 sm:p-5"
+            >
+              <div className="mb-3.5 flex items-baseline justify-between gap-3">
+                <h2 className="text-sm font-extrabold tracking-tight text-[var(--ink)] sm:text-[15px]">
+                  Bundle &amp; Save
+                </h2>
+                <span className="text-xs font-medium text-[var(--ink-muted)]">
+                  {maxDiscountPct > 0 ? `Up to ${maxDiscountPct}% off per item` : 'Multi-pack pricing'}
+                </span>
               </div>
-              <div className="space-y-2.5">
-                {activeBundles.map((bundle) => {
-                  const selected = selectedBundleId === bundle.id;
+
+              <div className="space-y-2.5" role="radiogroup" aria-label="Select bundle tier">
+                {activeBundles.map((bundle, idx) => {
+                  const selected = selectedBundle?.id === bundle.id;
                   const unitPrice = Math.round(bundle.totalPriceFils / bundle.quantity);
-                  const savings = Math.max(
-                    0,
-                    unitRegular * bundle.quantity - bundle.totalPriceFils,
+                  const regularForTier = unitRegular * bundle.quantity;
+                  const savings = Math.max(0, regularForTier - bundle.totalPriceFils);
+                  const tierPct =
+                    regularForTier > 0 && savings > 0
+                      ? Math.round((savings / regularForTier) * 100)
+                      : 0;
+                  const spec = isDefaultBundles ? DEFAULT_BUNDLE_TIERS[idx] : null;
+                  const subtitle = spec
+                    ? spec.subtitle
+                    : bundle.quantity > 1
+                      ? `${bundle.quantity} items included`
+                      : 'Standard price';
+                  const ribbonText =
+                    bundle.badgeText || (bundle.isPopular ? 'Most Popular' : '');
+                  const showRibbon = Boolean(
+                    ribbonText && (bundle.isPopular || (isDefaultBundles && idx === activeBundles.length - 1)),
                   );
+
                   return (
                     <button
                       key={bundle.id}
                       type="button"
-                      onClick={() => setSelectedBundleId(bundle.id)}
-                      aria-pressed={selected}
-                      className={`relative flex w-full items-center justify-between gap-4 rounded-2xl border-2 p-3.5 text-left transition ${
-                        selected
-                          ? 'border-[#F5B400] bg-[#FAF9F6]'
-                          : 'border-[#F5B400]/15 bg-white hover:border-[#F5B400]/45'
-                      }`}
+                      role="radio"
+                      aria-checked={selected}
+                      onClick={() => {
+                        setSelectedBundleId(bundle.id);
+                        setQty(1);
+                      }}
+                      className="group relative flex w-full items-center justify-between gap-2.5 rounded-xl border px-3 py-3 text-left transition-all duration-150 sm:gap-3.5 sm:px-4 sm:py-3.5"
+                      style={{
+                        backgroundColor: selected ? 'var(--accent-soft)' : 'var(--card-bg)',
+                        borderColor: selected ? 'var(--accent-bright)' : 'var(--ink-line)',
+                        boxShadow: selected
+                          ? '0 0 0 1px var(--accent-bright)'
+                          : 'none',
+                      }}
                     >
-                      {bundle.isPopular && (
-                        <span className="absolute -top-2.5 right-4 rounded-full bg-[#FFC107] px-2.5 py-0.5 text-[10px] font-black text-[#0A0A0A]">
-                          {bundle.badgeText || 'Most Popular'}
+                      {showRibbon && (
+                        <span
+                          className="pointer-events-none absolute -top-2.5 right-3 rounded-md px-2 py-0.5 text-[10px] font-bold tracking-wide shadow-xs"
+                          style={{
+                            backgroundColor: bundle.isPopular
+                              ? 'var(--accent-bright)'
+                              : 'var(--header-solid)',
+                            color: bundle.isPopular
+                              ? 'var(--accent-ink)'
+                              : '#ffffff',
+                          }}
+                        >
+                          {ribbonText}
                         </span>
                       )}
-                      <div className="flex items-center gap-3">
+
+                      <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
                         <span
-                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 ${
-                            selected
-                              ? 'border-[#F5B400] bg-[#FFC107] text-[#0A0A0A]'
-                              : 'border-[#F5B400]/30'
-                          }`}
+                          aria-hidden="true"
+                          className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2 transition-colors"
+                          style={{
+                            borderColor: selected
+                              ? 'var(--accent-bright)'
+                              : 'var(--ink-muted)',
+                            backgroundColor: selected
+                              ? 'var(--accent-bright)'
+                              : 'transparent',
+                            color: 'var(--accent-ink)',
+                          }}
                         >
                           {selected && <Check className="h-3 w-3 stroke-[3]" />}
                         </span>
-                        <div>
-                          <div className="text-sm font-bold text-[#0A0A0A]">{bundle.label}</div>
-                          <div className="text-xs text-[#52525B]">
-                            {formatAEDFull(unitPrice)} each
-                            {savings > 0 && (
-                              <span className="ml-2 font-bold text-[#059669]">
-                                Save {formatAEDFull(savings)}
+
+                        <PackStackGlyph count={bundle.quantity} active={selected} />
+
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-[13px] font-bold text-[var(--ink)] sm:text-sm">
+                            {bundle.label}
+                          </div>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-[var(--ink-muted)] sm:text-xs">
+                            <span className="truncate">{subtitle}</span>
+                            {tierPct > 0 && (
+                              <span
+                                className="shrink-0 font-bold"
+                                style={{ color: 'var(--cod)' }}
+                              >
+                                · Save {formatAED(savings)}
                               </span>
                             )}
                           </div>
                         </div>
                       </div>
+
                       <div className="shrink-0 text-right tabular-nums">
-                        <div className="text-base font-extrabold text-[#0A0A0A]">
-                          {formatAEDFull(bundle.totalPriceFils)}
+                        <div className="text-[13px] font-extrabold text-[var(--ink)] sm:text-[15px]">
+                          {formatAEDFull(unitPrice)}
+                          <span className="ml-0.5 text-[10px] font-medium text-[var(--ink-muted)]">
+                            /ea
+                          </span>
                         </div>
-                        {savings > 0 && (
-                          <div className="text-[11px] text-[#71717A] line-through">
-                            {formatAEDFull(unitRegular * bundle.quantity)}
-                          </div>
-                        )}
+                        <div className="mt-0.5 flex items-center justify-end gap-1.5 text-[11px]">
+                          {savings > 0 && (
+                            <span className="text-[var(--ink-muted)] line-through">
+                              {formatAED(regularForTier)}
+                            </span>
+                          )}
+                          <span className="font-semibold text-[var(--ink-secondary)]">
+                            {formatAED(bundle.totalPriceFils)}
+                          </span>
+                        </div>
                       </div>
                     </button>
                   );
                 })}
               </div>
-            </div>
+
+              {/* Savings Progress Strip */}
+              {maxDiscountPct > 0 && (
+                <div className="mt-3.5 border-t border-[var(--ink-line)] pt-3">
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="font-semibold text-[var(--ink-secondary)]">
+                      {currentSavings > 0 ? (
+                        <>
+                          Saving{' '}
+                          <span className="font-extrabold tabular-nums" style={{ color: 'var(--cod)' }}>
+                            {formatAEDFull(currentSavings)} ({selectedDiscountPct}%)
+                          </span>{' '}
+                          on {totalSelectedItems} items
+                        </>
+                      ) : nextUpgradeBundle && nextUpgradeUnitSave > 0 ? (
+                        <>
+                          Add {nextUpgradeBundle.quantity - unitItemQty} more to save{' '}
+                          <span className="font-bold text-[var(--ink)] tabular-nums">
+                            {formatAEDFull(nextUpgradeUnitSave)}/ea
+                          </span>
+                        </>
+                      ) : (
+                        'Select a bundle to unlock instant unit savings'
+                      )}
+                    </span>
+                    <span className="shrink-0 font-bold tabular-nums text-[var(--ink-muted)]">
+                      {selectedDiscountPct}% / {maxDiscountPct}%
+                    </span>
+                  </div>
+                  <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-[var(--surface-soft)]">
+                    <div
+                      className="h-full rounded-full transition-all duration-200 ease-out"
+                      style={{
+                        width: `${savingsMeterPct}%`,
+                        backgroundColor:
+                          savingsMeterPct >= 100 ? 'var(--cod)' : 'var(--accent-bright)',
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+            </section>
           )}
 
           {/* Row: [ - | 1 | + ] Stepper + Pill Add To Cart + Circular Wishlist Heart */}
@@ -486,7 +697,7 @@ export function ProductDetailView({
                 onAddAndCheckout({
                   product,
                   variant: selectedVariant,
-                  bundle: selectedBundle,
+                  bundle: cartBundle,
                   openCheckout: false,
                   packs: qty,
                 })
@@ -522,15 +733,18 @@ export function ProductDetailView({
               onAddAndCheckout({
                 product,
                 variant: selectedVariant,
-                bundle: selectedBundle,
+                bundle: cartBundle,
                 openCheckout: true,
                 packs: qty,
               })
             }
-            className="mt-4 flex h-13 w-full items-center justify-center gap-3 rounded-xl bg-[#0A0A0A] px-6 text-sm font-extrabold text-white shadow-[0_14px_26px_-14px_rgba(0,0,0,0.6)] transition hover:bg-[#0A0A0A] disabled:opacity-45 sm:text-[15px]"
+            className="mt-4 flex h-13 w-full items-center justify-center gap-3 rounded-xl px-6 text-sm font-extrabold text-white shadow-[0_14px_26px_-14px_rgba(0,0,0,0.45)] transition hover:brightness-110 disabled:opacity-45 sm:text-[15px]"
+            style={{ backgroundColor: 'var(--header-solid)' }}
           >
-            <ShoppingCart className="h-5 w-5 text-[#FFC107]" />
-            <span>Buy with Cash on Delivery — {formatAEDFull(totalLinePrice)}</span>
+            <ShoppingCart className="h-5 w-5" style={{ color: 'var(--logo-icon)' }} />
+            <span>
+              Buy with Cash on Delivery — {formatAEDFull(totalLinePrice)}
+            </span>
           </button>
 
           {currentSavings > 0 && (
@@ -715,7 +929,7 @@ export function ProductDetailView({
 
       {/* Sticky Mobile Buy Bar (positioned cleanly above MobileBottomNav on mobile) */}
       {showStickyBar && (
-        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-[#F5B400]/20 bg-white px-3 py-2 shadow-[0_-8px_22px_-12px_rgba(0,0,0,0.2)] md:bottom-0 md:py-2.5 lg:hidden">
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-[#F5B400]/20 bg-white px-3 py-2 shadow-[0_-8px_22px_-12px_rgba(0,0,0,0.2)] sm:py-2.5 lg:hidden">
           <div className="mx-auto flex max-w-xl items-center gap-2.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#FAF9F6] ring-1 ring-[#F5B400]/12">
               {primaryImg ? (
@@ -744,7 +958,7 @@ export function ProductDetailView({
                 onAddAndCheckout({
                   product,
                   variant: selectedVariant,
-                  bundle: selectedBundle,
+                  bundle: cartBundle,
                   openCheckout: false,
                   packs: qty,
                 })
@@ -761,14 +975,15 @@ export function ProductDetailView({
                 onAddAndCheckout({
                   product,
                   variant: selectedVariant,
-                  bundle: selectedBundle,
+                  bundle: cartBundle,
                   openCheckout: true,
                   packs: qty,
                 })
               }
-              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-[#0A0A0A] px-4 text-xs font-bold text-white disabled:opacity-45"
+              className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-xs font-bold text-white disabled:opacity-45"
+              style={{ backgroundColor: 'var(--header-solid)' }}
             >
-              <ShoppingCart className="h-3.5 w-3.5 text-[#FFC107]" />
+              <ShoppingCart className="h-3.5 w-3.5" style={{ color: 'var(--logo-icon)' }} />
               Buy COD
             </button>
           </div>

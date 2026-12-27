@@ -121,8 +121,34 @@ export const DEFAULT_PURPLE_BANNERS: Banner[] = [
   },
 ];
 
+function normalizeBundledImageUrl(url: string | undefined, fallback: string, legacyPrefix?: string): string {
+  const clean = String(url || '').trim();
+  if (!clean) return fallback;
+  // Stale root-relative dev or hashed Vite paths saved into Firestore break on subpaths (e.g., GitHub Pages)
+  if (clean.startsWith('/src/assets/') || clean.startsWith('/assets/')) {
+    if (!legacyPrefix || clean.includes(legacyPrefix) || clean.includes('purple_story_bags') || clean.includes('our_story_dubai')) {
+      return fallback;
+    }
+    return fallback;
+  }
+  return clean;
+}
+
 export function resolveHomepageContent(settings: StoreSettings): HomepageContentConfig {
   const incoming = settings.homepageContent;
+  const resolvedCards =
+    Array.isArray(incoming?.collectionCards) && incoming.collectionCards.length > 0
+      ? incoming.collectionCards.map((card, idx) => {
+          const fallbackCard =
+            DEFAULT_HOMEPAGE_CONTENT.collectionCards[idx] ||
+            DEFAULT_HOMEPAGE_CONTENT.collectionCards[0];
+          return {
+            ...card,
+            imageUrl: normalizeBundledImageUrl(card.imageUrl, fallbackCard.imageUrl, 'cat_'),
+          };
+        })
+      : DEFAULT_HOMEPAGE_CONTENT.collectionCards;
+
   return {
     ...DEFAULT_HOMEPAGE_CONTENT,
     ...(incoming || {}),
@@ -134,11 +160,12 @@ export function resolveHomepageContent(settings: StoreSettings): HomepageContent
       Array.isArray(incoming?.journeySteps) && incoming.journeySteps.length > 0
         ? incoming.journeySteps
         : DEFAULT_HOMEPAGE_CONTENT.journeySteps,
-    collectionCards:
-      Array.isArray(incoming?.collectionCards) && incoming.collectionCards.length > 0
-        ? incoming.collectionCards
-        : DEFAULT_HOMEPAGE_CONTENT.collectionCards,
-    storyImageUrl: incoming?.storyImageUrl || DEFAULT_HOMEPAGE_CONTENT.storyImageUrl,
+    collectionCards: resolvedCards,
+    storyImageUrl: normalizeBundledImageUrl(
+      incoming?.storyImageUrl,
+      DEFAULT_HOMEPAGE_CONTENT.storyImageUrl,
+      'story',
+    ),
   };
 }
 

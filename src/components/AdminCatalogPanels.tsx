@@ -2075,38 +2075,62 @@ export function AdminSettingsPanel({
 
   if (mode === 'whatsapp') {
     const waUrl = buildWhatsAppUrl(form.whatsapp.phone, form.whatsapp.defaultMessage);
+    const hasPhone = Boolean(waUrl);
     return (
       <form onSubmit={save} className="max-w-xl space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-sm">
-        <h2 className="text-xl font-bold text-slate-900">WhatsApp Support Button</h2>
-        <p className="text-xs text-slate-500">Updates across the entire storefront immediately using official click-to-chat links.</p>
-        <label className="flex items-center gap-2 font-semibold">
+        <div>
+          <h2 className="text-xl font-bold text-slate-900">WhatsApp Support Button</h2>
+          <p className="mt-1 text-xs text-slate-500">
+            Connects the round WhatsApp icon button in the <strong>Our Story</strong> section and the floating corner button across every page.
+          </p>
+        </div>
+
+        <label className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 font-semibold text-slate-900">
           <input
             type="checkbox"
             checked={form.whatsapp.enabled}
             onChange={(e) => setForm({ ...form, whatsapp: { ...form.whatsapp, enabled: e.target.checked } })}
+            className="h-4 w-4 accent-[#25D366]"
           />
-          Enable floating WhatsApp button
+          Show floating WhatsApp button on all pages
         </label>
+
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">WhatsApp Phone (country code, digits only)</label>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">
+            WhatsApp Number (with country code, e.g. +971501234567)
+          </label>
           <input
             value={form.whatsapp.phone}
-            onChange={(e) => setForm({ ...form, whatsapp: { ...form.whatsapp, phone: e.target.value } })}
-            placeholder="971500000000"
-            className="h-10 w-full rounded-lg border border-slate-300 px-3"
+            onChange={(e) => {
+              const nextPhone = e.target.value;
+              const wasEmpty = !form.whatsapp.phone.trim();
+              setForm({
+                ...form,
+                whatsapp: {
+                  ...form.whatsapp,
+                  phone: nextPhone,
+                  enabled: wasEmpty && nextPhone.trim().length >= 7 ? true : form.whatsapp.enabled,
+                },
+              });
+            }}
+            placeholder="+971501234567"
+            className="h-10 w-full rounded-lg border border-slate-300 px-3 font-medium"
           />
         </div>
+
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-600">Default Message</label>
           <textarea
             rows={3}
             value={form.whatsapp.defaultMessage}
             onChange={(e) => setForm({ ...form, whatsapp: { ...form.whatsapp, defaultMessage: e.target.value } })}
+            placeholder="Hi MART DUBAI.SHOP, I have a question about a product."
             className="w-full rounded-lg border border-slate-300 p-3"
           />
         </div>
+
         <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-600">Position</label>
+          <label className="mb-1 block text-xs font-semibold text-slate-600">Floating Button Position (Desktop)</label>
           <select
             value={form.whatsapp.position}
             onChange={(e) =>
@@ -2117,14 +2141,33 @@ export function AdminSettingsPanel({
             }
             className="h-10 w-full rounded-lg border border-slate-300 px-3"
           >
-            <option value="bottom-right">Bottom Right</option>
+            <option value="bottom-right">Bottom Right (Recommended)</option>
             <option value="bottom-left">Bottom Left</option>
           </select>
         </div>
+
+        {hasPhone && (
+          <div
+            className={`rounded-lg border px-3.5 py-2.5 text-xs font-medium ${
+              form.whatsapp.enabled
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}
+          >
+            {form.whatsapp.enabled
+              ? `Ready: clicking either round WhatsApp button will open ${waUrl.split('?')[0]}`
+              : 'Number added! Turn ON the checkbox above to also show the floating button across all pages.'}
+          </div>
+        )}
+
         <div className="flex items-center justify-between pt-2">
-          <a href={waUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#008060] hover:underline">
-            Test link <ExternalLink className="h-3.5 w-3.5" />
-          </a>
+          {waUrl ? (
+            <a href={waUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#008060] hover:underline">
+              Test WhatsApp link <ExternalLink className="h-3.5 w-3.5" />
+            </a>
+          ) : (
+            <span className="text-xs text-slate-400">Enter a phone number to test</span>
+          )}
           <button type="submit" className="h-10 rounded-lg bg-[#008060] px-5 font-semibold text-white hover:bg-[#006e52]">
             Save WhatsApp settings
           </button>

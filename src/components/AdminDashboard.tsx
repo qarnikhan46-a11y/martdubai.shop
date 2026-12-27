@@ -17,6 +17,7 @@ import {
   Lock,
   LogOut,
   Menu,
+  MessageCircle,
   Package,
   Palette,
   Printer,
@@ -105,6 +106,7 @@ type AdminTab =
   | 'analytics'
   | 'visitors'
   | 'pixels'
+  | 'whatsapp'
   | 'settings';
 
 const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: any }> = [
@@ -124,6 +126,7 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: any }> = [
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'visitors', label: 'Live Visitors', icon: Activity },
   { id: 'pixels', label: 'Marketing Pixels', icon: Code2 },
+  { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
   { id: 'settings', label: 'General Settings', icon: Settings },
 ];
 
@@ -1440,6 +1443,11 @@ export function AdminDashboard({
           {/* 11. MARKETING PIXELS */}
           {tab === 'pixels' && settings && (
             <AdminPixelsPanel settings={settings} token={token} onChanged={handleChanged} notify={notify} />
+          )}
+
+          {/* 11.5 WHATSAPP SETTINGS */}
+          {tab === 'whatsapp' && settings && (
+            <AdminSettingsPanel mode="whatsapp" settings={settings} token={token} onChanged={handleChanged} notify={notify} />
           )}
 
           {/* 12. GENERAL SETTINGS */}

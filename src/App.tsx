@@ -62,6 +62,7 @@ import {
   type ProductVariant,
   type StoreSettings,
 } from './shared/types';
+import { normalizeCartBundle } from './shared/bundles';
 import { CURRENCY_CACHE_KEY, getCurrencyByCode } from './shared/currencies';
 import {
   getLanguageOption,
@@ -207,12 +208,14 @@ export default function App() {
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
   const [cartToast, setCartToast] = useState<{ title: string; count: number } | null>(null);
   const [wishlistToast, setWishlistToast] = useState<{ added: boolean; title: string } | null>(null);
+  const [waNotice, setWaNotice] = useState(false);
   const [addedFeedbackKey, setAddedFeedbackKey] = useState<string | null>(null);
   const [cartBump, setCartBump] = useState(false);
   const [storeReviews, setStoreReviews] = useState<ProductReview[]>([]);
   const [policyModalKey, setPolicyModalKey] = useState<PolicyKey | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const wishlistToastTimerRef = useRef<number | null>(null);
+  const waNoticeTimerRef = useRef<number | null>(null);
   const feedbackTimerRef = useRef<number | null>(null);
   const cartBumpTimerRef = useRef<number | null>(null);
   const catMenuRef = useRef<HTMLDivElement | null>(null);
@@ -611,9 +614,10 @@ export default function App() {
   }) => {
     const safePacks = Math.max(1, Math.floor(packs || 1));
     const unitRegular = variant ? variant.priceFils : product.effectivePriceFils;
-    const bundleQty = bundle ? bundle.quantity : 1;
-    const lineTotal = bundle ? bundle.totalPriceFils : unitRegular;
-    const key = `${product.id}:${variant?.id ?? 'base'}:${bundle?.id ?? 'single'}`;
+    const effectiveBundle = normalizeCartBundle(bundle, unitRegular);
+    const bundleQty = effectiveBundle ? effectiveBundle.quantity : 1;
+    const lineTotal = effectiveBundle ? effectiveBundle.totalPriceFils : unitRegular;
+    const key = `${product.id}:${variant?.id ?? 'base'}:${effectiveBundle?.id ?? 'single'}`;
 
     setCart((prev) => {
       const existing = prev.find((it) => it.key === key);
@@ -639,8 +643,8 @@ export default function App() {
           foilIndex: product.foilIndex,
           variantId: variant?.id ?? null,
           variantName: variant?.name ?? null,
-          bundleId: bundle?.id ?? null,
-          bundleLabel: bundle?.label ?? null,
+          bundleId: effectiveBundle?.id ?? null,
+          bundleLabel: effectiveBundle?.label ?? null,
           bundleQuantity: bundleQty,
           packs: safePacks,
           unitPriceFils: Math.round(lineTotal / bundleQty),
@@ -1425,9 +1429,15 @@ export default function App() {
     }
   };
 
-  const waUrl = settings.whatsapp.enabled
-    ? buildWhatsAppUrl(settings.whatsapp.phone, settings.whatsapp.defaultMessage)
-    : null;
+  const waUrl = buildWhatsAppUrl(settings.whatsapp.phone, settings.whatsapp.defaultMessage);
+  const showFloatingWa = Boolean(
+    settings.whatsapp.enabled || !settings.whatsapp.phone.trim(),
+  );
+  const handleWhatsAppUnconfigured = () => {
+    setWaNotice(true);
+    if (waNoticeTimerRef.current) window.clearTimeout(waNoticeTimerRef.current);
+    waNoticeTimerRef.current = window.setTimeout(() => setWaNotice(false), 4500);
+  };
   const homepageContent = resolveHomepageContent(settings);
   const socialLinks = resolveSocialLinks(settings);
   const policyPages = resolvePolicyPages(settings);
@@ -2386,6 +2396,8 @@ export default function App() {
             {/* 7. OUR STORY + OUR JOURNEY */}
             <StoryAndJourneySection
               content={homepageContent}
+              whatsapp={settings.whatsapp}
+              onWhatsAppUnconfigured={handleWhatsAppUnconfigured}
               onShopNow={() => navigate('products', { category: 'all' })}
             />
 
@@ -2657,18 +2669,43 @@ export default function App() {
         </div>
       )}
 
-      {/* Compact Circular WhatsApp Logo-Only Floating Button */}
-      {waUrl && settings.whatsapp.enabled && (
-        <a
-          href={waUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          aria-label="Chat on WhatsApp"
-          title="WhatsApp"
-          className={`fixed bottom-4 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_8px_22px_-4px_rgba(37,211,102,0.6)] transition hover:scale-110 active:scale-95 sm:bottom-5 sm:h-13 sm:w-13 ${
-            settings.whatsapp.position === 'bottom-left' ? 'left-3.5 sm:left-5' : 'right-3.5 sm:right-5'
-          }`}
+      {/* Toast when WhatsApp button is clicked before admin adds a phone number */}
+      {waNotice && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-[calc(8.75rem+env(safe-area-inset-bottom))] right-3 z-50 max-w-[300px] rounded-2xl border border-[#25D366]/35 bg-[#0A0A0A] px-4 py-3 text-xs font-semibold text-white shadow-[0_18px_40px_-14px_rgba(0,0,0,0.45)] sm:right-4 lg:bottom-20 lg:right-5"
         >
+          <div className="flex items-start gap-2.5">
+            <span className="flex-1 leading-relaxed">
+              WhatsApp number not added yet. Please enter your number in{' '}
+              <span className="font-bold text-[#25D366]">Admin → WhatsApp</span>{' '}
+              to connect this button.
+            </span>
+            <button
+              type="button"
+              onClick={() => setWaNotice(false)}
+              aria-label="Close message"
+              className="shrink-0 p-0.5 text-zinc-400 hover:text-white"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Compact Circular WhatsApp Logo-Only Floating Button */}
+      {showFloatingWa && (() => {
+        const waClassName = `fixed right-3 z-40 flex h-12 w-12 items-center justify-center rounded-full bg-[#25D366] text-white shadow-[0_8px_22px_-4px_rgba(37,211,102,0.65)] transition hover:scale-110 active:scale-95 sm:right-4 sm:h-13 sm:w-13 lg:bottom-5 ${
+          view === 'product'
+            ? 'bottom-[calc(8.75rem+env(safe-area-inset-bottom))]'
+            : 'bottom-[calc(5rem+env(safe-area-inset-bottom))]'
+        } ${
+          settings.whatsapp.position === 'bottom-left'
+            ? 'lg:left-5 lg:right-auto'
+            : 'lg:right-5'
+        }`;
+        const waIcon = (
           <svg
             viewBox="0 0 24 24"
             aria-hidden="true"
@@ -2676,8 +2713,30 @@ export default function App() {
           >
             <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.45 1.32 4.95L2 22l5.25-1.38a9.87 9.87 0 0 0 4.79 1.22h.01c5.46 0 9.91-4.45 9.91-9.91C21.96 6.45 17.5 2 12.04 2Zm5.82 14.01c-.25.7-1.45 1.34-2.01 1.42-.52.08-1.18.11-1.91-.12-.44-.14-1-.33-1.72-.64-3.03-1.31-5.01-4.36-5.16-4.56-.15-.2-1.23-1.64-1.23-3.13s.78-2.22 1.06-2.52c.28-.3.61-.38.81-.38.2 0 .4 0 .58.01.19.01.44-.07.69.53.25.6.85 2.08.93 2.23.08.15.13.33.03.53-.1.2-.15.33-.3.5-.15.18-.32.39-.46.53-.15.15-.31.32-.13.62.18.3.78 1.29 1.68 2.09 1.15 1.03 2.13 1.35 2.43 1.5.3.15.48.13.66-.08.18-.2.76-.88.96-1.19.2-.3.4-.25.68-.15.28.1 1.76.83 2.06.98.3.15.5.23.58.35.08.13.08.73-.17 1.43Z" />
           </svg>
-        </a>
-      )}
+        );
+        return waUrl ? (
+          <a
+            href={waUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="Chat on WhatsApp"
+            title="WhatsApp"
+            className={waClassName}
+          >
+            {waIcon}
+          </a>
+        ) : (
+          <button
+            type="button"
+            onClick={handleWhatsAppUnconfigured}
+            aria-label="WhatsApp Support"
+            title="WhatsApp Support"
+            className={waClassName}
+          >
+            {waIcon}
+          </button>
+        );
+      })()}
 
       {/* Same-page Quick COD Checkout Popup */}
       <QuickCheckoutModal

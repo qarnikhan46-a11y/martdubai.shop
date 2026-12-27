@@ -14,6 +14,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { STOREFRONT_FALLBACK } from '../data/storefrontFallback';
+import { resolveBundleOffer } from '../shared/bundles';
 import { extractPixelId, type PixelPlatform } from '../shared/pixels';
 import {
   formatAEDFull,
@@ -470,7 +471,7 @@ export async function replaceCatalogWithShopifyImport(): Promise<{
   writeBatch1.set(doc(db, 'store', 'settings'), {
     ...STOREFRONT_FALLBACK.settings,
     contactPhone: '',
-    whatsapp: { enabled: false, phone: '', defaultMessage: '', position: 'bottom-right' },
+    whatsapp: { enabled: true, phone: '', defaultMessage: 'Hi MART DUBAI.SHOP, I have a question about a product.', position: 'bottom-right' },
     heroProductIds: heroIds,
     updatedAt: serverTimestamp(),
   });
@@ -708,9 +709,8 @@ export async function computeQuoteFromFirebase(
     if (!prod) continue;
     const packs = Math.max(1, Math.min(50, Math.round(Number(r.packs) || 1)));
     const variant = r.variantId ? prod.variants.find((v) => v.id === Number(r.variantId)) || null : null;
-    const bundle = r.bundleId ? prod.bundles.find((b) => b.id === Number(r.bundleId)) || null : null;
-
     const unitRegular = variant ? variant.priceFils : prod.effectivePriceFils;
+    const bundle = resolveBundleOffer(prod, r.bundleId, unitRegular);
     const qtyPerPack = bundle ? bundle.quantity : 1;
     const packPrice = bundle ? bundle.totalPriceFils : unitRegular;
     const lineTotal = packPrice * packs;

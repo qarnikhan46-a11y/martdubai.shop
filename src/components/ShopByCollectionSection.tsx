@@ -148,6 +148,12 @@ export function ShopByCollectionSection({
                           alt={card.title}
                           loading="lazy"
                           draggable={false}
+                          onError={(e) => {
+                            const fallback = FALLBACK_IMAGES[idx % FALLBACK_IMAGES.length];
+                            if (e.currentTarget.src !== fallback) {
+                              e.currentTarget.src = fallback;
+                            }
+                          }}
                           className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-110"
                           referrerPolicy="no-referrer"
                         />

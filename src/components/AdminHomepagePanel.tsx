@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_HOMEPAGE_CONTENT,
   resolveHomepageContent,
   resolvePolicyPages,
   resolveSocialLinks,
@@ -952,7 +953,26 @@ export function AdminHomepagePanel({
                 }
               />
               {content.storyImageUrl && (
-                <img src={content.storyImageUrl} alt="Story visual" className="h-28 w-44 rounded-lg border border-slate-200 object-cover" />
+                <div className="flex flex-wrap items-end gap-3">
+                  <img
+                    src={content.storyImageUrl}
+                    alt="Story visual"
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = DEFAULT_HOMEPAGE_CONTENT.storyImageUrl;
+                    }}
+                    className="h-28 w-44 rounded-lg border border-slate-200 object-cover"
+                  />
+                  {content.storyImageUrl !== DEFAULT_HOMEPAGE_CONTENT.storyImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setContent({ ...content, storyImageUrl: '' })}
+                      className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      Use built-in image
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>

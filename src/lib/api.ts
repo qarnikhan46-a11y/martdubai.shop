@@ -102,7 +102,7 @@ export function sendVisitorLeave() {
 }
 
 export function buildWhatsAppUrl(phone: string, message: string): string {
-  const digits = (phone || '').replace(/[^\d]/g, '');
+  const digits = (phone || '').replace(/[^\d]/g, '').replace(/^00/, '');
   if (!digits) return '';
   const msg = encodeURIComponent(message || 'Hi, I need help with my order.');
   return `https://wa.me/${digits}?text=${msg}`;
