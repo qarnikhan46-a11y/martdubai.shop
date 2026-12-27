@@ -82,7 +82,7 @@ export function SalesPopup({ config, products, hidden = false, onOpenProduct }: 
     <div
       role="status"
       aria-live="polite"
-      className="animate-sales-popup fixed bottom-[calc(4.75rem+env(safe-area-inset-bottom))] left-3 z-40 w-[calc(100vw-1.5rem)] max-w-[325px] md:bottom-5 md:left-5"
+      className="animate-sales-popup fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] left-3 z-40 w-[calc(100vw-1.5rem)] max-w-[325px] sm:left-4 lg:bottom-5 lg:left-5"
     >
       <div className="relative flex items-center gap-3 overflow-hidden rounded-2xl border border-black/10 bg-white p-2.5 pr-8 shadow-[0_18px_40px_-14px_rgba(0,0,0,0.32)]">
         {/* Subtle left theme accent bar */}
