@@ -80,7 +80,6 @@ export function QuickCheckoutModal({
 }: QuickCheckoutModalProps) {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
-  const [email, setEmail] = useState('');
   const [emirate, setEmirate] = useState('');
   const [address, setAddress] = useState('');
   const [couponInput, setCouponInput] = useState('');
@@ -143,8 +142,7 @@ export function QuickCheckoutModal({
       if (isStaticMode()) return;
       const cleanName = fullName.trim();
       const cleanPhone = phone.trim();
-      const cleanEmail = email.trim();
-      if (cleanName.length < 2 && cleanPhone.length < 5 && cleanEmail.length < 4) return;
+      if (cleanName.length < 2 && cleanPhone.length < 5) return;
       if (!abandonedIdRef.current) {
         const uid =
           typeof crypto !== 'undefined' && crypto.randomUUID
@@ -158,7 +156,6 @@ export function QuickCheckoutModal({
       const sig = JSON.stringify([
         cleanName,
         cleanPhone,
-        cleanEmail,
         emirate.trim(),
         address.trim(),
         effectiveCoupon,
@@ -178,7 +175,7 @@ export function QuickCheckoutModal({
         sessionId: getVisitorSessionId(),
         customerName: cleanName,
         customerPhone: cleanPhone,
-        customerEmail: cleanEmail,
+        customerEmail: '',
         emirate: emirate.trim(),
         address: address.trim(),
         couponCode: effectiveCoupon,
@@ -195,20 +192,19 @@ export function QuickCheckoutModal({
         lastSavedSigRef.current = sig;
       }
     },
-    [fullName, phone, email, emirate, address, appliedCoupon, couponInput, quote, fallbackSubtotalForLead, items, abandonedItems],
+    [fullName, phone, emirate, address, appliedCoupon, couponInput, quote, fallbackSubtotalForLead, items, abandonedItems],
   );
 
   // Debounced auto-save whenever shopper fills checkout info without submitting (2s debounce)
   useEffect(() => {
     if (!open || confirmedOrder || items.length === 0) return;
-    const hasContact =
-      fullName.trim().length >= 2 || phone.trim().length >= 5 || email.trim().length >= 4;
+    const hasContact = fullName.trim().length >= 2 || phone.trim().length >= 5;
     if (!hasContact) return;
     const timer = window.setTimeout(() => {
       void saveDraftLead('abandoned');
     }, 2000);
     return () => window.clearTimeout(timer);
-  }, [open, confirmedOrder, items.length, fullName, phone, email, emirate, address, appliedCoupon, saveDraftLead]);
+  }, [open, confirmedOrder, items.length, fullName, phone, emirate, address, appliedCoupon, saveDraftLead]);
 
   const handleCloseWithCapture = () => {
     if (!confirmedOrder && items.length > 0) {
@@ -338,7 +334,6 @@ export function QuickCheckoutModal({
         const recId = abandonedIdRef.current;
         const cleanName = fullName.trim();
         const cleanPhone = phone.trim();
-        const cleanEmail = email.trim();
         const effectiveCoupon = (appliedCoupon || couponInput).trim().toUpperCase();
         const sub = quote ? quote.subtotalFils : fallbackSubtotalForLead;
         const itemCount = items.reduce((acc, it) => acc + Math.max(1, it.packs), 0);
@@ -347,7 +342,7 @@ export function QuickCheckoutModal({
           sessionId: getVisitorSessionId(),
           customerName: cleanName,
           customerPhone: cleanPhone,
-          customerEmail: cleanEmail,
+          customerEmail: '',
           emirate: emirate.trim(),
           address: address.trim(),
           couponCode: effectiveCoupon,
@@ -656,20 +651,6 @@ export function QuickCheckoutModal({
                   />
                 </div>
                 <div>
-                  <label htmlFor="cod-email" className="mb-1 block text-xs font-bold text-[#334155]">
-                    Email <span className="font-normal text-slate-400">(optional)</span>
-                  </label>
-                  <input
-                    id="cod-email"
-                    type="email"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
-                  />
-                </div>
-                <div>
                   <label htmlFor="cod-emirate" className="mb-1 block text-xs font-bold text-[#334155]">
                     Emirate <span className="text-rose-600">*</span>
                   </label>
@@ -742,10 +723,6 @@ export function QuickCheckoutModal({
                   <span className="font-bold text-[#059669]">
                     {displayShipping === 0 ? `FREE (${formatAEDFull(0)})` : formatAEDFull(displayShipping)}
                   </span>
-                </div>
-                <div className="flex justify-between text-[#475569]">
-                  <span>Cash on Delivery Fee</span>
-                  <span className="font-bold text-[#059669]">FREE ({formatAEDFull(0)})</span>
                 </div>
                 <div className="flex justify-between border-t border-slate-200/80 pt-2 text-base font-extrabold text-[#0A0A0A]">
                   <span>Final Total</span>
