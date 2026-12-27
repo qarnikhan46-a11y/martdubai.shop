@@ -6,8 +6,11 @@ import {
   ArrowLeft,
   BarChart3,
   Bell,
+  Check,
   Code2,
+  Copy,
   Download,
+  ExternalLink,
   Eye,
   Flame,
   FolderOpen,
@@ -51,6 +54,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import { collection, getDocs, limit, query } from 'firebase/firestore';
+import firebaseConfig from '../../firebase-applet-config.json';
 import { apiFetch, getAnalyticsLabel } from '../lib/api';
 import { auth, db, googleProvider } from '../lib/firebase';
 import { seedInitialStoreToFirebase } from '../lib/firebaseStore';
@@ -160,6 +164,8 @@ export function AdminDashboard({
   const [admin, setAdmin] = useState<AdminIdentity | null>(null);
   const [authChecking, setAuthChecking] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [unauthorizedDomain, setUnauthorizedDomain] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
@@ -278,7 +284,7 @@ export function AdminDashboard({
       if (orderTo) oParams.set('to', orderTo);
       if (showArchived) oParams.set('archived', '1');
 
-      const [oRes, pRes, cRes, cuRes, dRes, bRes, dsRes, sRes, aRes, vRes] = await Promise.all([
+      const results = await Promise.allSettled([
         apiFetch<{ orders: Order[] }>(`/api/admin/orders?${oParams.toString()}`, {}, token),
         apiFetch<{ products: Product[] }>('/api/admin/products', {}, token),
         apiFetch<{ categories: Category[] }>('/api/admin/categories', {}, token),
@@ -290,19 +296,39 @@ export function AdminDashboard({
         apiFetch<{ analytics: AnalyticsSummary }>(`/api/admin/analytics?${aParams.toString()}`, {}, token),
         apiFetch<{ visitors: LiveVisitorsSnapshot }>('/api/admin/visitors', {}, token),
       ]);
-      setOrders(oRes.orders);
-      setProducts(pRes.products);
-      setCategories(cRes.categories);
-      setCustomers(cuRes.customers);
-      setDiscounts(dRes.discounts);
-      setBundles(bRes.bundles);
-      setDealSections(dsRes.dealSections);
-      setSettings(sRes.settings);
-      const currMeta = getCurrencyByCode(sRes.settings.currency);
-      setActiveCurrency(sRes.settings.currencyLabel || currMeta.label, currMeta.decimals, currMeta.code);
-      setBanners(sRes.banners);
-      setAnalytics(aRes.analytics);
-      setVisitors(vRes.visitors);
+      const [oRes, pRes, cRes, cuRes, dRes, bRes, dsRes, sRes, aRes, vRes] = results;
+      const failures: string[] = [];
+
+      if (oRes.status === 'fulfilled') setOrders(oRes.value.orders);
+      else failures.push('orders');
+      if (pRes.status === 'fulfilled') setProducts(pRes.value.products);
+      else failures.push('products');
+      if (cRes.status === 'fulfilled') setCategories(cRes.value.categories);
+      else failures.push('categories');
+      if (cuRes.status === 'fulfilled') setCustomers(cuRes.value.customers);
+      else failures.push('customers');
+      if (dRes.status === 'fulfilled') setDiscounts(dRes.value.discounts);
+      else failures.push('discounts');
+      if (bRes.status === 'fulfilled') setBundles(bRes.value.bundles);
+      else failures.push('bundles');
+      if (dsRes.status === 'fulfilled') setDealSections(dsRes.value.dealSections);
+      else failures.push('deals');
+      if (sRes.status === 'fulfilled') {
+        setSettings(sRes.value.settings);
+        const currMeta = getCurrencyByCode(sRes.value.settings.currency);
+        setActiveCurrency(sRes.value.settings.currencyLabel || currMeta.label, currMeta.decimals, currMeta.code);
+        setBanners(sRes.value.banners);
+      } else {
+        failures.push('settings');
+      }
+      if (aRes.status === 'fulfilled') setAnalytics(aRes.value.analytics);
+      else failures.push('analytics');
+      if (vRes.status === 'fulfilled') setVisitors(vRes.value.visitors);
+      else failures.push('visitors');
+
+      if (failures.length > 0) {
+        notify(`Could not refresh: ${failures.join(', ')}.`, true);
+      }
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not load dashboard data', true);
     } finally {
@@ -324,15 +350,28 @@ export function AdminDashboard({
   const handleGoogleSignIn = async () => {
     setAuthBusy(true);
     setAuthError(null);
+    setUnauthorizedDomain(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
       const msg = err instanceof Error ? err.message : '';
       if (code === 'auth/unauthorized-domain' || msg.includes('auth/unauthorized-domain')) {
+        const host = typeof window !== 'undefined' ? window.location.hostname : '';
+        setUnauthorizedDomain(host);
         setAuthError(
-          `Domain "${window.location.hostname}" is not authorized in Firebase yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`,
+          `Domain "${host}" is not authorized in Firebase yet. Add it in Firebase Console → Authentication → Settings → Authorized domains.`,
         );
+      } else if (code === 'auth/popup-blocked') {
+        setAuthError('Browser blocked the Google sign-in popup. Please allow popups for this site and try again.');
+      } else if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
+        setAuthError('Google sign-in window was closed before completing. Please try again.');
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('Network error while connecting to Google Sign-In. Please check your internet connection.');
+      } else if (code === 'auth/account-exists-with-different-credential') {
+        setAuthError('This email is already registered with a different sign-in method.');
+      } else if (code === 'auth/user-disabled') {
+        setAuthError('This account has been disabled in Firebase Authentication.');
       } else {
         setAuthError(msg || 'Google sign-in cancelled or failed.');
       }
@@ -351,6 +390,7 @@ export function AdminDashboard({
     }
     setAuthBusy(true);
     setAuthError(null);
+    setUnauthorizedDomain(null);
     try {
       await signInWithEmailAndPassword(auth, email, password);
       setLoginPassword('');
@@ -369,6 +409,10 @@ export function AdminDashboard({
         setAuthError('Invalid email or password.');
       } else if (code === 'auth/too-many-requests') {
         setAuthError('Too many failed attempts. Please wait a moment and try again.');
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('Network error while signing in. Please check your internet connection.');
+      } else if (code === 'auth/user-disabled') {
+        setAuthError('This account has been disabled in Firebase Authentication.');
       } else {
         setAuthError(err instanceof Error ? err.message : 'Sign-in failed.');
       }
@@ -534,8 +578,45 @@ export function AdminDashboard({
           </p>
 
           {authError && (
-            <div className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
-              {authError}
+            <div className="mt-4 space-y-2.5 rounded-lg border border-red-200 bg-red-50 px-3.5 py-3 text-xs font-medium text-red-800">
+              <p className="font-semibold">{authError}</p>
+              {unauthorizedDomain && (
+                <div className="space-y-2 rounded-md border border-red-200/80 bg-white p-2.5 text-slate-700">
+                  <div className="flex items-center justify-between gap-2">
+                    <code className="truncate font-mono text-[11px] font-bold text-slate-900">
+                      {unauthorizedDomain}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(unauthorizedDomain);
+                          setCopiedDomain(true);
+                          window.setTimeout(() => setCopiedDomain(false), 1800);
+                        } catch {
+                          // ignore clipboard errors
+                        }
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1 rounded border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+                    >
+                      {copiedDomain ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                      {copiedDomain ? 'Copied' : 'Copy'}
+                    </button>
+                  </div>
+                  <p className="text-[11px] leading-relaxed text-slate-600">
+                    Add <strong>{unauthorizedDomain}</strong> (and <strong>www.{unauthorizedDomain.replace(/^www\./, '')}</strong>) in Firebase Console, then click <strong>Sign in with Google</strong> again.
+                  </p>
+                  <a
+                    href={`https://console.firebase.google.com/project/${firebaseConfig.projectId}/authentication/settings`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 font-semibold text-[#1D4ED8] hover:underline"
+                  >
+                    Open Firebase Authorized Domains
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                </div>
+              )}
             </div>
           )}
 

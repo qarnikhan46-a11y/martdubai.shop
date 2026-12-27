@@ -1237,7 +1237,15 @@ export async function handleFirebaseApiRequest<T = any>(
   const parsedUrl = new URL(rawUrl, 'https://local.invalid');
   const pathname = parsedUrl.pathname;
   const search = parsedUrl.searchParams;
-  const body = options.body && typeof options.body === 'string' ? JSON.parse(options.body) : {};
+  let body: Record<string, any> = {};
+  if (options.body && typeof options.body === 'string') {
+    try {
+      const parsed = JSON.parse(options.body);
+      body = parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      body = {};
+    }
+  }
 
   // ---- PUBLIC ENDPOINTS ----
   if (pathname === '/api/storefront' && method === 'GET') {
