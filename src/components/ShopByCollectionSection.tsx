@@ -83,18 +83,18 @@ export function ShopByCollectionSection({
     <section
       id="shop-by-collection"
       aria-label="Shop by Collection"
-      className="w-full border-y border-black/6 bg-white py-10 sm:py-14"
+      className="w-full border-y border-[var(--ink-line)] bg-[var(--card-bg)] py-10 sm:py-14"
     >
       <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8">
-        {/* Centered Gold Pill + Editorial Title */}
+        {/* Centered Theme Pill + Editorial Title */}
         <div className="text-center">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFC107] px-4 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-[#0A0A0A] sm:text-[11px]">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-bright)] px-4 py-1 text-[10px] font-black uppercase tracking-[0.14em] text-[var(--accent-ink)] sm:text-[11px]">
             ★ Shop by Collection
           </span>
-          <h2 className="font-editorial mt-3 text-2xl font-bold text-[#0A0A0A] sm:text-3xl lg:text-4xl">
+          <h2 className="font-editorial mt-3 text-2xl font-bold text-[var(--ink)] sm:text-3xl lg:text-4xl">
             Browse our trending categories
           </h2>
-          <p className="mt-1.5 text-xs text-[#52525B] sm:text-sm">
+          <p className="mt-1.5 text-xs text-[var(--ink-secondary)] sm:text-sm">
             Swipe or drag to explore all collections — delivered across all 7 Emirates.
           </p>
         </div>
@@ -106,7 +106,7 @@ export function ShopByCollectionSection({
               type="button"
               onClick={() => scrollByAmount(-320)}
               aria-label="Scroll collections left"
-              className="absolute left-0 top-[40%] z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-white text-[#0A0A0A] shadow-md transition hover:scale-105 hover:bg-[#FFC107] sm:flex"
+              className="absolute left-0 top-[40%] z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex"
             >
               <ChevronLeft className="h-5 w-5" />
             </button>
@@ -128,15 +128,21 @@ export function ShopByCollectionSection({
                 className="group flex w-[144px] shrink-0 flex-col items-center text-center focus:outline-none sm:w-[178px] lg:w-[196px]"
               >
                 <div className="relative pt-4">
-                  {/* Top-Center Gold Number Badge */}
-                  <span className="absolute left-1/2 top-0 z-20 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full bg-[#FFC107] text-xs font-black text-[#0A0A0A] shadow-md ring-4 ring-white transition-transform duration-300 group-hover:scale-110 sm:h-10 sm:w-10 sm:text-sm">
+                  {/* Top-Center Theme Number Badge */}
+                  <span className="absolute left-1/2 top-0 z-20 flex h-8 w-8 -translate-x-1/2 items-center justify-center rounded-full bg-[var(--accent-bright)] text-xs font-black text-[var(--accent-ink)] shadow-md ring-4 ring-[var(--card-bg)] transition-transform duration-300 group-hover:scale-110 sm:h-10 sm:w-10 sm:text-sm">
                     {card.badgeNumber}
                   </span>
 
-                  {/* Thick Gold Concentric Ring */}
-                  <div className="relative flex h-[132px] w-[132px] items-center justify-center rounded-full bg-gradient-to-b from-[#FFE082] via-[#FFC107] to-[#E0A300] p-2 shadow-[0_18px_32px_-16px_rgba(245,180,0,0.55)] transition-transform duration-300 group-hover:-translate-y-1.5 sm:h-[168px] sm:w-[168px] sm:p-2.5 lg:h-[188px] lg:w-[188px] lg:p-3">
-                    <div className="h-full w-full overflow-hidden rounded-full bg-white p-1.5 shadow-inner">
-                      <div className="h-full w-full overflow-hidden rounded-full bg-[#F5F5F3]">
+                  {/* Thick Theme Concentric Ring */}
+                  <div
+                    className="relative flex h-[132px] w-[132px] items-center justify-center rounded-full p-2 shadow-[0_18px_32px_-16px_rgba(var(--accent-rgb),0.5)] transition-transform duration-300 group-hover:-translate-y-1.5 sm:h-[168px] sm:w-[168px] sm:p-2.5 lg:h-[188px] lg:w-[188px] lg:p-3"
+                    style={{
+                      background:
+                        'linear-gradient(180deg, var(--accent-secondary) 0%, var(--accent-bright) 55%, var(--accent-depth) 100%)',
+                    }}
+                  >
+                    <div className="h-full w-full overflow-hidden rounded-full bg-[var(--card-bg)] p-1.5 shadow-inner">
+                      <div className="h-full w-full overflow-hidden rounded-full bg-[var(--surface-soft)]">
                         <img
                           src={card.imageUrl}
                           alt={card.title}
@@ -151,10 +157,10 @@ export function ShopByCollectionSection({
                 </div>
 
                 <div className="mt-3.5 flex items-center justify-center gap-1.5">
-                  <span className="font-editorial line-clamp-2 text-[13px] font-bold leading-snug text-[#0A0A0A] transition-colors group-hover:text-[#B88400] sm:text-[15px]">
+                  <span className="font-editorial line-clamp-2 text-[13px] font-bold leading-snug text-[var(--ink)] transition-colors group-hover:text-[var(--accent-depth)] sm:text-[15px]">
                     {card.title}
                   </span>
-                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[#0A0A0A] transition-transform group-hover:translate-x-1 group-hover:text-[#B88400]" />
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0 text-[var(--ink)] transition-transform group-hover:translate-x-1 group-hover:text-[var(--accent-depth)]" />
                 </div>
               </button>
             ))}
@@ -165,7 +171,7 @@ export function ShopByCollectionSection({
               type="button"
               onClick={() => scrollByAmount(320)}
               aria-label="Scroll collections right"
-              className="absolute right-0 top-[40%] z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-white text-[#0A0A0A] shadow-md transition hover:scale-105 hover:bg-[#FFC107] sm:flex"
+              className="absolute right-0 top-[40%] z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex"
             >
               <ChevronRight className="h-5 w-5" />
             </button>

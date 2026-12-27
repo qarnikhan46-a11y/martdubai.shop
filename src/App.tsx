@@ -70,7 +70,7 @@ import {
   translate,
   type StoreLanguage,
 } from './shared/i18n';
-import { getThemeById, THEME_CACHE_KEY } from './shared/themes';
+import { getThemeById, syncThemeFavicon, THEME_CACHE_KEY } from './shared/themes';
 import { CompareModal, CompareTray } from './components/CompareModal';
 import { OrderTrackingModal } from './components/OrderTrackingModal';
 import { ProductDetailView } from './components/ProductDetailView';
@@ -92,6 +92,7 @@ import { AnnouncementBar } from './components/AnnouncementBar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { NewsletterSection } from './components/NewsletterSection';
 import { PolicyModal, type PolicyKey } from './components/PolicyModal';
+import { SalesPopup } from './components/SalesPopup';
 import {
   resolveHomepageContent,
   resolvePolicyPages,
@@ -393,6 +394,7 @@ export default function App() {
       setData(res);
       const nextTheme = getThemeById(res.settings.activeThemeId);
       document.documentElement.dataset.theme = nextTheme.id;
+      syncThemeFavicon(nextTheme.id);
       try {
         localStorage.setItem(THEME_CACHE_KEY, nextTheme.id);
       } catch {
@@ -422,7 +424,11 @@ export default function App() {
     try {
       const cached = localStorage.getItem(THEME_CACHE_KEY);
       if (cached) {
-        document.documentElement.dataset.theme = getThemeById(cached).id;
+        const cachedTheme = getThemeById(cached);
+        document.documentElement.dataset.theme = cachedTheme.id;
+        syncThemeFavicon(cachedTheme.id);
+      } else {
+        syncThemeFavicon();
       }
       const cachedCurr = localStorage.getItem(CURRENCY_CACHE_KEY);
       if (cachedCurr) {
@@ -740,12 +746,8 @@ export default function App() {
 
   const { settings, categories, banners, products, heroProducts = [], dealSections = [], bestSellerIds = [] } = data;
   const activeTheme = getThemeById(settings.activeThemeId);
-  const gridDesktopCols =
-    activeTheme.gridDensity === 'compact'
-      ? 'lg:grid-cols-5'
-      : activeTheme.gridDensity === 'spacious' || activeTheme.gridDensity === 'showcase'
-        ? 'lg:grid-cols-3'
-        : 'lg:grid-cols-4';
+  const gridDesktopCols = 'lg:grid-cols-4';
+  void activeTheme;
 
   // Parse AED price range inputs to integer fils for exact comparison
   const minParsed = minPriceInput.trim() !== '' ? Number(minPriceInput) : NaN;
@@ -1278,7 +1280,7 @@ export default function App() {
                 </div>
               </>
             ) : (
-              <div className={`mt-4 grid ${activeTheme.gridClass} sm:mt-6`}>
+              <div className="mt-4 grid grid-cols-2 gap-3 sm:mt-6 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 lg:gap-5">
                 {previewProducts.map((product) => renderProductCard(product, undefined, false))}
               </div>
             )}
@@ -1455,12 +1457,13 @@ export default function App() {
   };
 
   return (
-    <div className="storefront-shell flex min-h-screen flex-col overflow-x-hidden bg-white text-[#0A0A0A]">
-      {/* Slim Luxury Jet-Black Announcement Bar with Gold & Red Highlights */}
+    <>
+      <div className="storefront-shell flex min-h-screen flex-col overflow-x-clip bg-[var(--bg)] text-[var(--ink)]">
+      {/* Slim Theme Header Announcement Bar */}
       <AnnouncementBar categoryCount={categories.length} />
 
-      {/* Clean White Sticky Header with Gold Active Pill */}
-      <header className="glass-header sticky top-0 z-40 text-[#0A0A0A]">
+      {/* Clean Sticky Header with Theme Active Pill */}
+      <header className="glass-header sticky top-0 z-40 text-[var(--ink)]">
         <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-1.5 px-3 sm:h-16 sm:gap-4 sm:px-6">
           {/* Brand Logo */}
           <button
@@ -1472,14 +1475,14 @@ export default function App() {
               <img src={settings.logoUrl} alt={settings.storeName} className="h-7 w-auto max-w-[140px] object-contain sm:h-9 sm:max-w-none" referrerPolicy="no-referrer" />
             ) : (
               <span className="inline-flex min-w-0 items-center gap-1.5 sm:gap-2">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#0A0A0A] text-[#FFC107] shadow-sm sm:h-9 sm:w-9">
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--header-solid)] text-[var(--logo-icon)] shadow-sm ring-1 ring-[var(--accent)]/40 transition-colors sm:h-9 sm:w-9">
                   <ShoppingBag className="h-4 w-4 sm:h-5 sm:w-5" />
                 </span>
-                <span className="font-logo truncate text-[13px] font-extrabold leading-none tracking-tight text-[#0A0A0A] sm:text-lg lg:text-xl">
+                <span className="font-logo truncate text-[13px] font-extrabold leading-none tracking-tight text-[var(--ink)] sm:text-lg lg:text-xl">
                   {settings.storeName.includes('.') ? (
                     <>
                       {settings.storeName.split('.')[0]}
-                      <span className="text-[#F5B400]">.{settings.storeName.split('.').slice(1).join('.')}</span>
+                      <span className="text-[var(--accent)] transition-colors">.{settings.storeName.split('.').slice(1).join('.')}</span>
                     </>
                   ) : (
                     settings.storeName
@@ -1489,15 +1492,15 @@ export default function App() {
             )}
           </button>
 
-          {/* Navigation (Gold Home pill, All Products, All Collections dropdown, Track Order) */}
+          {/* Navigation */}
           <div className="hidden flex-1 items-center justify-center gap-4 md:flex lg:gap-6">
             <button
               type="button"
               onClick={() => navigate('home')}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-4 py-1.5 text-xs font-extrabold transition lg:text-sm ${
                 view === 'home'
-                  ? 'bg-[#FFC107] text-[#0A0A0A] shadow-xs'
-                  : 'text-[#18181B] hover:bg-[#FFF8DC] hover:text-[#0A0A0A]'
+                  ? 'bg-[var(--accent-bright)] text-[var(--accent-ink)] shadow-xs'
+                  : 'text-[var(--ink)] hover:bg-[var(--accent-soft)]'
               }`}
             >
               <Home className="h-3.5 w-3.5" />
@@ -1508,8 +1511,8 @@ export default function App() {
               onClick={() => navigate('products', { category: 'all' })}
               className={`whitespace-nowrap rounded-full px-3.5 py-1.5 text-xs font-bold transition lg:text-sm ${
                 view === 'products' && selectedCategory === 'all'
-                  ? 'bg-[#FFC107] text-[#0A0A0A]'
-                  : 'text-[#18181B] hover:bg-[#FFF8DC]'
+                  ? 'bg-[var(--accent-bright)] text-[var(--accent-ink)]'
+                  : 'text-[var(--ink)] hover:bg-[var(--accent-soft)]'
               }`}
             >
               {t('allProducts')}
@@ -1526,10 +1529,10 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => navigate('categories')}
-                  className={`whitespace-nowrap text-xs font-semibold transition hover:text-[#B88400] lg:text-sm ${
+                  className={`whitespace-nowrap text-xs font-semibold transition hover:text-[var(--accent-depth)] lg:text-sm ${
                     view === 'categories' || (view === 'products' && selectedCategory !== 'all')
-                      ? 'font-bold text-[#B88400]'
-                      : 'text-[#334155]'
+                      ? 'font-bold text-[var(--accent-depth)]'
+                      : 'text-[var(--ink-secondary)]'
                   }`}
                 >
                   {t('allCategories')}
@@ -1539,11 +1542,11 @@ export default function App() {
                   aria-label="Toggle categories menu"
                   aria-expanded={categoriesDropdownOpen}
                   onClick={() => setCategoriesDropdownOpen((v) => !v)}
-                  className="ml-0.5 flex h-6 w-5 items-center justify-center text-[#64748B] transition hover:text-[#B88400]"
+                  className="ml-0.5 flex h-6 w-5 items-center justify-center text-[var(--ink-muted)] transition hover:text-[var(--accent-depth)]"
                 >
                   <ChevronDown
                     className={`h-3.5 w-3.5 transition-transform duration-200 ${
-                      categoriesDropdownOpen ? 'rotate-180 text-[#F5B400]' : ''
+                      categoriesDropdownOpen ? 'rotate-180 text-[var(--accent)]' : ''
                     }`}
                   />
                 </button>
@@ -1551,31 +1554,31 @@ export default function App() {
 
               {categoriesDropdownOpen && (
                 <div className="absolute left-0 top-full z-50 pt-2">
-                  <div className="panel-3d w-[440px] overflow-hidden rounded-2xl text-[#0A0A0A] shadow-2xl">
+                  <div className="panel-3d w-[440px] overflow-hidden rounded-2xl text-[var(--ink)] shadow-2xl">
                     <button
                       type="button"
                       onClick={() => navigate('categories')}
-                      className="flex w-full items-center justify-between border-b border-black/8 bg-[#FAF9F6] px-4 py-3 text-left text-xs font-extrabold text-[#0A0A0A] transition hover:bg-[#FFF8DC]"
+                      className="flex w-full items-center justify-between border-b border-[var(--ink-line)] bg-[var(--surface-soft)] px-4 py-3 text-left text-xs font-extrabold text-[var(--ink)] transition hover:bg-[var(--accent-soft)]"
                     >
                       <span>Explore All Collections ({categories.length})</span>
-                      <ChevronRight className="h-3.5 w-3.5 text-[#B88400]" />
+                      <ChevronRight className="h-3.5 w-3.5 text-[var(--accent-depth)]" />
                     </button>
                     <div className="grid max-h-80 grid-cols-2 gap-1 overflow-y-auto p-2">
                       {categories.length === 0 ? (
-                        <div className="col-span-2 px-4 py-3 text-xs text-[#64748B]">No categories yet</div>
+                        <div className="col-span-2 px-4 py-3 text-xs text-[var(--ink-muted)]">No categories yet</div>
                       ) : (
                         categories.map((cat) => (
                           <button
                             key={cat.id}
                             type="button"
                             onClick={() => navigate('products', { category: cat.slug })}
-                            className={`flex items-center gap-2.5 rounded-xl p-2 text-left transition hover:bg-[#FFF8DC] ${
+                            className={`flex items-center gap-2.5 rounded-xl p-2 text-left transition hover:bg-[var(--accent-soft)] ${
                               selectedCategory === cat.slug && view === 'products'
-                                ? 'bg-[#FFF8DC] ring-1 ring-[#FFC107]'
+                                ? 'bg-[var(--accent-soft)] ring-1 ring-[var(--accent-bright)]'
                                 : ''
                             }`}
                           >
-                            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-[#F5F5F3] ring-1 ring-black/6">
+                            <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-[var(--surface-soft)] ring-1 ring-black/6">
                               {cat.imageUrl ? (
                                 <img
                                   src={cat.imageUrl}
@@ -1584,14 +1587,14 @@ export default function App() {
                                   referrerPolicy="no-referrer"
                                 />
                               ) : (
-                                <span className="flex h-full w-full items-center justify-center text-[#B88400]">
+                                <span className="flex h-full w-full items-center justify-center text-[var(--accent-depth)]">
                                   <ShoppingBag className="h-4 w-4" />
                                 </span>
                               )}
                             </div>
                             <div className="min-w-0 flex-1">
-                              <div className="truncate text-xs font-bold text-[#0A0A0A]">{cat.name}</div>
-                              <div className="text-[10px] font-medium text-[#71717A] tabular-nums">
+                              <div className="truncate text-xs font-bold text-[var(--ink)]">{cat.name}</div>
+                              <div className="text-[10px] font-medium text-[var(--ink-muted)] tabular-nums">
                                 {cat.productCount || 0} items
                               </div>
                             </div>
@@ -1607,13 +1610,13 @@ export default function App() {
             <button
               type="button"
               onClick={() => setTrackingOpen(true)}
-              className="whitespace-nowrap text-xs font-semibold text-[#334155] transition hover:text-[#B88400] lg:text-sm"
+              className="whitespace-nowrap text-xs font-semibold text-[var(--ink-secondary)] transition hover:text-[var(--accent-depth)] lg:text-sm"
             >
               {t('trackOrder')}
             </button>
 
             <div ref={desktopSearchRef} className="relative w-full max-w-[175px] lg:max-w-[235px]">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#64748B]" />
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--ink-muted)]" />
               <input
                 type="search"
                 value={searchQuery}
@@ -1631,7 +1634,7 @@ export default function App() {
                   }
                 }}
                 placeholder={t('searchPlaceholder')}
-                className="h-9 w-full rounded-xl border border-slate-200 bg-[#F1F5F9] pl-9 pr-3 text-xs font-medium text-[#0A0A0A] outline-none transition placeholder:text-[#64748B] focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/15"
+                className="h-9 w-full rounded-xl border border-[var(--ink-line)] bg-[var(--surface-soft)] pl-9 pr-3 text-xs font-medium text-[var(--ink)] outline-none transition placeholder:text-[var(--ink-muted)] focus:border-[var(--accent)] focus:bg-[var(--card-bg)] focus:ring-2 focus:ring-[var(--accent)]/15"
               />
               {renderLiveSearchDropdown(false)}
             </div>
@@ -1647,12 +1650,12 @@ export default function App() {
                 aria-expanded={langMenuOpen}
                 className="btn-3d-soft inline-flex h-8 shrink-0 items-center gap-1 rounded-xl px-2 text-[10px] font-bold sm:h-10 sm:px-3 sm:text-xs"
               >
-                <Globe className="h-3.5 w-3.5 text-[#F5B400]" />
+                <Globe className="h-3.5 w-3.5 text-[var(--accent-depth)]" />
                 <span className="uppercase">{lang}</span>
                 <ChevronDown className={`hidden h-3 w-3 transition-transform sm:block ${langMenuOpen ? 'rotate-180' : ''}`} />
               </button>
               {langMenuOpen && (
-                <div className="panel-3d absolute end-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-2xl p-1 text-[#0A0A0A] shadow-xl">
+                <div className="panel-3d absolute end-0 top-full z-50 mt-2 w-44 overflow-hidden rounded-2xl p-1 text-[var(--ink)] shadow-xl">
                   {STORE_LANGUAGES.map((opt) => (
                     <button
                       key={opt.code}
@@ -1661,12 +1664,12 @@ export default function App() {
                         setLang(opt.code);
                         setLangMenuOpen(false);
                       }}
-                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-xs font-semibold transition hover:bg-[#FAF9F6] ${
-                        lang === opt.code ? 'bg-[#FAF9F6] font-bold text-[#B88400]' : 'text-[#0A0A0A]'
+                      className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-start text-xs font-semibold transition hover:bg-[var(--accent-soft)] ${
+                        lang === opt.code ? 'bg-[var(--accent-soft)] font-bold text-[var(--accent-depth)]' : 'text-[var(--ink)]'
                       }`}
                     >
                       <span>{opt.nativeLabel}</span>
-                      <span className="text-[10px] uppercase text-[#64748B]">{opt.code}</span>
+                      <span className="text-[10px] uppercase text-[var(--ink-muted)]">{opt.code}</span>
                     </button>
                   ))}
                 </div>
@@ -1681,25 +1684,25 @@ export default function App() {
               title="Saved Wishlist"
               className="btn-3d-soft relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10"
             >
-              <Heart className={`h-4 w-4 ${wishlistIds.length > 0 ? 'fill-[#DC2626] text-[#DC2626]' : 'text-[#3F3F46]'}`} />
+              <Heart className={`h-4 w-4 ${wishlistIds.length > 0 ? 'fill-[var(--sale)] text-[var(--sale)]' : 'text-[var(--ink-secondary)]'}`} />
               {wishlistIds.length > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-bold text-white tabular-nums">
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--sale)] px-1 text-[9px] font-bold text-white tabular-nums">
                   {wishlistIds.length}
                 </span>
               )}
             </button>
 
-            {/* Cart Button with Crisp Red Highlight Badge (compact icon circle on mobile, full pill on sm+) */}
+            {/* Cart Button with Sale Badge */}
             <button
               type="button"
               onClick={() => setCheckoutOpen(true)}
               aria-label={`${t('cart')} (${cartCount})`}
-              className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#0A0A0A] text-xs font-bold text-white shadow-sm transition hover:bg-[#222222] sm:h-10 sm:w-auto sm:gap-2 sm:px-4 sm:text-sm"
+              className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[var(--header-solid)] text-xs font-bold text-white shadow-sm transition hover:opacity-90 sm:h-10 sm:w-auto sm:gap-2 sm:px-4 sm:text-sm"
             >
-              <ShoppingBag className="h-4 w-4 text-[#FFC107]" />
+              <ShoppingBag className="h-4 w-4 text-[var(--accent-secondary)]" />
               <span className="hidden sm:inline">{t('cart')}</span>
               <span
-                className={`absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9px] font-black text-white tabular-nums sm:static sm:h-5 sm:min-w-[20px] sm:px-1.5 sm:text-[10px] ${
+                className={`absolute -right-1 -top-1 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[var(--sale)] px-1 text-[9px] font-black text-white tabular-nums sm:static sm:h-5 sm:min-w-[20px] sm:px-1.5 sm:text-[10px] ${
                   cartBump ? 'cart-badge-bounce' : ''
                 }`}
               >
@@ -2396,8 +2399,8 @@ export default function App() {
         )}
       </main>
 
-      {/* Jet Black Editorial Footer with Embedded Newsletter Card */}
-      <footer id="contact" className="bg-[#050505] pb-16 text-white md:pb-0">
+      {/* Theme-Aware Editorial Footer with Embedded Newsletter Card */}
+      <footer id="contact" className="bg-[var(--footer-bg)] pb-20 text-white lg:pb-0">
         <div className="mx-auto max-w-[1320px] px-4 pb-12 pt-10 sm:px-6 lg:px-8">
           <NewsletterSection content={homepageContent} />
 
@@ -2408,17 +2411,22 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('home')}
-                className="font-logo text-2xl font-extrabold tracking-tight text-white transition hover:text-[#FFC107]"
+                className="inline-flex items-center gap-2.5 text-left transition hover:opacity-90"
               >
-                martdubai.shop
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--header-solid)] text-[var(--logo-icon)] ring-1 ring-[var(--accent)]/50 transition-colors">
+                  <ShoppingBag className="h-5 w-5" />
+                </span>
+                <span className="font-logo text-2xl font-extrabold tracking-tight text-white">
+                  martdubai<span className="text-[var(--accent-secondary)] transition-colors">.shop</span>
+                </span>
               </button>
-              <p className="mt-3 max-w-[260px] text-sm leading-relaxed text-zinc-300">
+              <p className="mt-3 max-w-[260px] text-sm leading-relaxed text-white/75">
                 Trending products, delivered across the UAE in 3–5 business days with a 7-day easy
                 return policy.
               </p>
               <a
                 href={`mailto:${settings.contactEmail || 'Martdubaishop@gmail.com'}`}
-                className="mt-3 inline-block text-xs font-bold text-[#FFC107] transition hover:underline"
+                className="mt-3 inline-block text-xs font-bold text-[var(--accent-secondary)] transition hover:underline"
               >
                 {settings.contactEmail || 'Martdubaishop@gmail.com'}
               </a>
@@ -2429,16 +2437,16 @@ export default function App() {
               <div className="text-xs font-extrabold uppercase tracking-[0.12em] text-white">
                 SHOP
               </div>
-              <ul className="mt-4 space-y-2.5 text-sm font-medium text-zinc-200">
+              <ul className="mt-4 space-y-2.5 text-sm font-medium text-white/80">
                 <li>
                   <button
                     type="button"
                     onClick={() => navigate('home')}
                     className={`inline-flex items-center gap-2 transition hover:text-white ${
-                      view === 'home' ? 'font-bold text-[#FFC107]' : ''
+                      view === 'home' ? 'font-bold text-[var(--accent-secondary)]' : ''
                     }`}
                   >
-                    {view === 'home' && <span className="h-1.5 w-1.5 rounded-full bg-[#FFC107]" />}
+                    {view === 'home' && <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-bright)]" />}
                     Home
                   </button>
                 </li>
@@ -2477,7 +2485,7 @@ export default function App() {
               <div className="text-xs font-extrabold uppercase tracking-[0.12em] text-white">
                 PRODUCTS
               </div>
-              <ul className="mt-4 space-y-2.5 text-sm font-medium text-zinc-200">
+              <ul className="mt-4 space-y-2.5 text-sm font-medium text-white/80">
                 <li>
                   <button
                     type="button"
@@ -2531,7 +2539,7 @@ export default function App() {
               <div className="text-xs font-extrabold uppercase tracking-[0.12em] text-white">
                 ABOUT
               </div>
-              <p className="mt-4 text-sm leading-relaxed text-zinc-300">
+              <p className="mt-4 text-sm leading-relaxed text-white/75">
                 martdubai.shop is your online store for trending products in the UAE. Browse our
                 collections and get your order delivered to your door, with Cash on Delivery
                 available.
@@ -2542,7 +2550,7 @@ export default function App() {
 
         {/* Bottom Copyright & Subtle Admin Access Bar */}
         <div className="border-t border-white/10">
-          <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 py-4 text-xs text-zinc-400 sm:px-6 lg:px-8">
+          <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 py-4 text-xs text-white/60 sm:px-6 lg:px-8">
             <div className="flex flex-wrap items-center gap-3">
               <span>{settings.footerCopyright}</span>
               <PWAInstallButton variant="footer" />
@@ -2551,7 +2559,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('admin')}
-                className="rounded-full bg-[#FFC107] px-3.5 py-1 text-[11px] font-black text-[#0A0A0A] transition hover:bg-[#FFD54F]"
+                className="rounded-full bg-[var(--accent-bright)] px-3.5 py-1 text-[11px] font-black text-[var(--accent-ink)] transition hover:bg-[var(--accent-hover)]"
               >
                 {t('admin')}
               </button>
@@ -2564,7 +2572,11 @@ export default function App() {
       {cartToast && (
         <div
           role="status"
-          className="fixed bottom-20 left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#0A0A0A]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[350px] sm:-translate-x-1/2 sm:px-4 sm:py-3"
+          className={`fixed left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#0A0A0A]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[350px] sm:-translate-x-1/2 sm:px-4 sm:py-3 ${
+            view === 'product'
+              ? 'bottom-[calc(8.25rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'
+          }`}
         >
           <div className="flex min-w-0 items-center gap-2">
             <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white">
@@ -2601,12 +2613,16 @@ export default function App() {
       {wishlistToast && !cartToast && (
         <div
           role="status"
-          className="fixed bottom-20 left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-[#FFC107]/40 bg-[#0A0A0A]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[330px] sm:-translate-x-1/2 sm:px-4 sm:py-3"
+          className={`fixed left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-[var(--accent-bright)]/40 bg-[var(--header-solid)]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[330px] sm:-translate-x-1/2 sm:px-4 sm:py-3 ${
+            view === 'product'
+              ? 'bottom-[calc(8.25rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'
+          }`}
         >
           <div className="flex min-w-0 items-center gap-2">
             <span
               className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
-                wishlistToast.added ? 'bg-[#DC2626] text-white' : 'bg-white/15 text-white'
+                wishlistToast.added ? 'bg-[var(--sale)] text-white' : 'bg-white/15 text-white'
               }`}
             >
               <Heart className={`h-3.5 w-3.5 ${wishlistToast.added ? 'fill-current' : ''}`} />
@@ -2624,7 +2640,7 @@ export default function App() {
                   setWishlistToast(null);
                   setWishlistOpen(true);
                 }}
-                className="rounded-full bg-[#FFC107] px-3 py-1.5 text-[11px] font-black text-[#0A0A0A] transition hover:bg-[#FFD54F]"
+                className="rounded-full bg-[var(--accent-bright)] px-3 py-1.5 text-[11px] font-black text-[var(--accent-ink)] transition hover:bg-[var(--accent-hover)]"
               >
                 View ({wishlistIds.length})
               </button>
@@ -2740,22 +2756,31 @@ export default function App() {
         onClose={() => setPolicyModalKey(null)}
       />
 
-      {/* Mobile Bottom Dock Navigation (hidden on product detail where sticky Buy bar lives) */}
-      {view !== 'product' && (
-        <MobileBottomNav
-          activeView={view}
-          cartCount={cartCount}
-          wishlistCount={wishlistIds.length}
-          onHome={() => navigate('home')}
-          onCollections={() => navigate('categories')}
-          onShop={() => navigate('products', { category: 'all' })}
-          onWishlist={() => setWishlistOpen(true)}
-          onCart={() => setCheckoutOpen(true)}
-        />
-      )}
+      {/* Bottom-left Sales Activity Popup (Admin-configurable, min 9s interval) */}
+      <SalesPopup
+        config={homepageContent.salesPopup}
+        products={products}
+        hidden={checkoutOpen || wishlistOpen || compareOpen || Boolean(quickViewProduct) || trackingOpen || Boolean(policyModalKey)}
+        onOpenProduct={(slug) => navigate('product', slug)}
+      />
 
-      {/* Offline Status Pill */}
-      <OfflineIndicator />
-    </div>
+        {/* Offline Status Pill */}
+        <OfflineIndicator />
+      </div>
+
+      {/* Mobile & Tablet Bottom Dock Navigation — hoisted outside overflow-x-clip so it stays solid & visible on ALL pages */}
+      <MobileBottomNav
+        activeView={view}
+        cartCount={cartCount}
+        wishlistCount={wishlistIds.length}
+        wishlistOpen={wishlistOpen}
+        cartOpen={checkoutOpen}
+        onHome={() => navigate('home')}
+        onCollections={() => navigate('categories')}
+        onShop={() => navigate('products', { category: 'all' })}
+        onWishlist={() => setWishlistOpen(true)}
+        onCart={() => setCheckoutOpen(true)}
+      />
+    </>
   );
 }

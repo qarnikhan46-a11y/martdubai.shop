@@ -49,32 +49,33 @@ export function AnnouncementBar({ categoryCount }: { categoryCount: number }) {
     <div
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
-      className="w-full bg-[#0A0A0A] text-white"
+      className="w-full bg-[var(--header-solid)] text-white"
     >
       <div className="mx-auto flex h-9 max-w-[1440px] items-center justify-center gap-2 px-4 text-[11px] font-medium tracking-wide sm:justify-between sm:px-6 lg:px-8 sm:text-xs">
-        <span className="hidden items-center gap-2 text-zinc-300 lg:inline-flex">
-          <span className="h-1.5 w-1.5 rounded-full bg-[#FFC107]" />
+        <span className="hidden items-center gap-2 text-white/80 lg:inline-flex">
+          <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-bright)]" />
           {categoryCount || 8} Curated Collections · UAE
         </span>
 
         <div className="flex min-w-0 items-center justify-center gap-2">
           {current.badge && (
             <span
-              className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.12em] ${
+              className="shrink-0 rounded-full px-2 py-0.5 text-[9px] font-black uppercase tracking-[0.12em]"
+              style={
                 current.isHot
-                  ? 'bg-[#DC2626] text-white'
-                  : 'bg-[#FFC107] text-[#0A0A0A]'
-              }`}
+                  ? { backgroundColor: 'var(--sale)', color: '#FFFFFF' }
+                  : { backgroundColor: 'var(--accent-bright)', color: 'var(--accent-ink)' }
+              }
             >
               {current.badge}
             </span>
           )}
-          <Icon className="h-3.5 w-3.5 shrink-0 text-[#FFC107]" />
+          <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--accent-secondary)]" />
           <span className="truncate font-semibold text-white">{current.text}</span>
         </div>
 
-        <span className="hidden items-center gap-3 text-[11px] font-semibold text-zinc-300 sm:inline-flex">
-          <span className="text-[#FFC107]">COD Available</span>
+        <span className="hidden items-center gap-3 text-[11px] font-semibold text-white/80 sm:inline-flex">
+          <span className="text-[var(--accent-secondary)]">COD Available</span>
           <span className="text-white/25">|</span>
           <span>7-Day Returns</span>
         </span>

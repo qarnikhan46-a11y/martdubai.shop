@@ -1,30 +1,204 @@
 @import "tailwindcss";
 
-:root {
+:root,
+:root[data-theme="gold-obsidian"] {
   --bg: #ffffff;
   --surface: #ffffff;
   --surface-soft: #f5f5f3;
   --header-bg: rgba(255, 255, 255, 0.96);
-  --ink: #0f0f0f;
+  --header-solid: #0a0a0a;
+  --footer-bg: #050505;
+  --ink: #0a0a0a;
   --ink-secondary: #3f3f46;
   --ink-muted: #71717a;
-  --ink-line: rgba(15, 15, 15, 0.08);
+  --ink-line: rgba(10, 10, 10, 0.09);
   --accent: #f5b400;
   --accent-bright: #ffc107;
-  --accent-hover: #e0a300;
+  --accent-hover: #ffca28;
   --accent-depth: #b88400;
-  --accent-rgb: 245, 180, 0;
+  --accent-secondary: #ffe082;
+  --accent-ink: #0a0a0a;
+  --accent-soft: #fff8dc;
+  --accent-rgb: 255, 193, 7;
+  --logo-icon: #ffc107;
   --gold: #ffc107;
-  --sale: #e53935;
+  --sale: #dc2626;
   --cod: #059669;
-  --footer-bg: #050505;
   --card-bg: #ffffff;
-  --card-border: rgba(15, 15, 15, 0.08);
+  --card-border: rgba(10, 10, 10, 0.08);
   --card-radius: 1.25rem;
   --btn-radius: 9999px;
   --display: "Playfair Display", Georgia, serif;
   --body: "DM Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* 01. Royal Purple & Lavender (Premium & Luxury) */
+:root[data-theme="royal-purple"] {
+  --bg: #f8f4fc;
+  --surface: #ffffff;
+  --surface-soft: #f0e7f8;
+  --header-bg: rgba(255, 255, 255, 0.96);
+  --header-solid: #32105c;
+  --footer-bg: #21152d;
+  --ink: #21152d;
+  --ink-secondary: #4a375d;
+  --ink-muted: #6f5d80;
+  --ink-line: rgba(50, 16, 92, 0.12);
+  --accent: #7138a8;
+  --accent-bright: #7138a8;
+  --accent-hover: #5b298b;
+  --accent-depth: #32105c;
+  --accent-secondary: #c7a8e8;
+  --accent-ink: #ffffff;
+  --accent-soft: #f1e8fa;
+  --accent-rgb: 113, 56, 168;
+  --logo-icon: #c7a8e8;
+  --gold: #c7a8e8;
+  --sale: #e63946;
+  --cod: #059669;
+  --card-bg: #ffffff;
+  --card-border: rgba(50, 16, 92, 0.11);
+}
+
+/* 02. Emerald Green & Cream (Elegant & Natural) */
+:root[data-theme="emerald-cream"] {
+  --bg: #f7f5eb;
+  --surface: #ffffff;
+  --surface-soft: #eaece3;
+  --header-bg: rgba(255, 255, 255, 0.96);
+  --header-solid: #064e3b;
+  --footer-bg: #042f24;
+  --ink: #18352b;
+  --ink-secondary: #345247;
+  --ink-muted: #5a746a;
+  --ink-line: rgba(6, 78, 59, 0.12);
+  --accent: #087f5b;
+  --accent-bright: #087f5b;
+  --accent-hover: #066649;
+  --accent-depth: #064e3b;
+  --accent-secondary: #a7d7c5;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6f4ee;
+  --accent-rgb: 8, 127, 91;
+  --logo-icon: #a7d7c5;
+  --gold: #a7d7c5;
+  --sale: #d94848;
+  --cod: #087f5b;
+  --card-bg: #ffffff;
+  --card-border: rgba(6, 78, 59, 0.11);
+}
+
+/* 03. Ocean Blue & Sky (Modern & Professional) */
+:root[data-theme="ocean-blue"] {
+  --bg: #eff7fc;
+  --surface: #ffffff;
+  --surface-soft: #e2eff8;
+  --header-bg: rgba(255, 255, 255, 0.96);
+  --header-solid: #102a43;
+  --footer-bg: #0b1f33;
+  --ink: #172b4d;
+  --ink-secondary: #3a4f70;
+  --ink-muted: #5e7391;
+  --ink-line: rgba(16, 42, 67, 0.12);
+  --accent: #1677c8;
+  --accent-bright: #1677c8;
+  --accent-hover: #125fa0;
+  --accent-depth: #102a43;
+  --accent-secondary: #8bc7f0;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3f2fc;
+  --accent-rgb: 22, 119, 200;
+  --logo-icon: #8bc7f0;
+  --gold: #8bc7f0;
+  --sale: #e5484d;
+  --cod: #059669;
+  --card-bg: #ffffff;
+  --card-border: rgba(16, 42, 67, 0.11);
+}
+
+/* 04. Burgundy & Rose Gold (Luxury Fashion Style) */
+:root[data-theme="burgundy-rose"] {
+  --bg: #faf2f0;
+  --surface: #ffffff;
+  --surface-soft: #f2e5e2;
+  --header-bg: rgba(255, 255, 255, 0.96);
+  --header-solid: #541b2b;
+  --footer-bg: #35131e;
+  --ink: #352027;
+  --ink-secondary: #5a3c46;
+  --ink-muted: #7f616b;
+  --ink-line: rgba(84, 27, 43, 0.12);
+  --accent: #923c55;
+  --accent-bright: #923c55;
+  --accent-hover: #762f44;
+  --accent-depth: #541b2b;
+  --accent-secondary: #d6a6a6;
+  --accent-ink: #ffffff;
+  --accent-soft: #f6e7ea;
+  --accent-rgb: 146, 60, 85;
+  --logo-icon: #d6a6a6;
+  --gold: #d6a6a6;
+  --sale: #d93636;
+  --cod: #059669;
+  --card-bg: #ffffff;
+  --card-border: rgba(84, 27, 43, 0.11);
+}
+
+/* 05. Teal & Sand (Fresh & Premium) */
+:root[data-theme="teal-sand"] {
+  --bg: #f5f0e6;
+  --surface: #ffffff;
+  --surface-soft: #e9e4d7;
+  --header-bg: rgba(255, 255, 255, 0.96);
+  --header-solid: #124e52;
+  --footer-bg: #0b3437;
+  --ink: #203a3b;
+  --ink-secondary: #3e5b5c;
+  --ink-muted: #617c7d;
+  --ink-line: rgba(18, 78, 82, 0.12);
+  --accent: #168b85;
+  --accent-bright: #168b85;
+  --accent-hover: #106f6a;
+  --accent-depth: #124e52;
+  --accent-secondary: #b6d9d2;
+  --accent-ink: #ffffff;
+  --accent-soft: #e4f2ef;
+  --accent-rgb: 22, 139, 133;
+  --logo-icon: #b6d9d2;
+  --gold: #b6d9d2;
+  --sale: #d94848;
+  --cod: #168b85;
+  --card-bg: #ffffff;
+  --card-border: rgba(18, 78, 82, 0.11);
+}
+
+/* 06. Charcoal & Orange (Bold & Modern) */
+:root[data-theme="charcoal-orange"] {
+  --bg: #f5f5f5;
+  --surface: #ffffff;
+  --surface-soft: #ebebeb;
+  --header-bg: rgba(255, 255, 255, 0.96);
+  --header-solid: #252525;
+  --footer-bg: #171717;
+  --ink: #202020;
+  --ink-secondary: #4a4a4a;
+  --ink-muted: #6f6f6f;
+  --ink-line: rgba(37, 37, 37, 0.11);
+  --accent: #e87524;
+  --accent-bright: #e87524;
+  --accent-hover: #cc6118;
+  --accent-depth: #252525;
+  --accent-secondary: #ffc18a;
+  --accent-ink: #ffffff;
+  --accent-soft: #fff0e3;
+  --accent-rgb: 232, 117, 36;
+  --logo-icon: #ffc18a;
+  --gold: #ffc18a;
+  --sale: #d93636;
+  --cod: #059669;
+  --card-bg: #ffffff;
+  --card-border: rgba(37, 37, 37, 0.1);
 }
 
 @layer base {
@@ -37,7 +211,7 @@
 
   body {
     margin: 0;
-    overflow-x: hidden;
+    overflow-x: clip;
     background-color: var(--bg);
     color: var(--ink);
     -webkit-font-smoothing: antialiased;
@@ -64,7 +238,7 @@
   font-family: var(--mono);
 }
 
-/* Crisp sticky white navigation bar */
+/* Sticky navigation bar */
 .glass-header {
   background: var(--header-bg);
   backdrop-filter: blur(14px);
@@ -72,23 +246,23 @@
   border-bottom: 1px solid var(--ink-line);
 }
 
-/* Lightweight editorial surfaces */
+/* Editorial surfaces driven by active theme */
 .luxe-card {
-  background: #ffffff;
-  border: 1px solid rgba(15, 15, 15, 0.08);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   box-shadow: 0 10px 30px -22px rgba(0, 0, 0, 0.2);
 }
 
 .panel-3d {
-  background: #ffffff;
-  border: 1px solid rgba(15, 15, 15, 0.09);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   border-radius: 1.25rem;
   box-shadow: 0 12px 30px -20px rgba(0, 0, 0, 0.16);
 }
 
 .card-3d {
-  background: #ffffff;
-  border: 1px solid rgba(15, 15, 15, 0.08);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   border-radius: 1.25rem;
   box-shadow: 0 10px 26px -18px rgba(0, 0, 0, 0.18);
   transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
@@ -96,30 +270,30 @@
 
 .card-3d:hover {
   transform: translateY(-3px);
-  border-color: rgba(255, 193, 7, 0.65);
+  border-color: rgba(var(--accent-rgb), 0.7);
   box-shadow: 0 18px 34px -20px rgba(0, 0, 0, 0.24);
 }
 
 .stage-3d-pedestal {
-  background: #f5f5f3;
+  background: var(--surface-soft);
 }
 
-/* Primary Gold Button */
+/* Primary Theme CTA Button */
 .btn-gold,
 .btn-3d {
-  background: #ffc107;
-  color: #0a0a0a;
+  background: var(--accent-bright);
+  color: var(--accent-ink);
   border: 1px solid rgba(0, 0, 0, 0.06);
   border-radius: 9999px;
-  box-shadow: 0 10px 22px -12px rgba(245, 180, 0, 0.65);
+  box-shadow: 0 10px 22px -12px rgba(var(--accent-rgb), 0.65);
   transition: transform 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .btn-gold:hover:not(:disabled),
 .btn-3d:hover:not(:disabled) {
-  background: #ffca28;
+  background: var(--accent-hover);
   transform: translateY(-1px);
-  box-shadow: 0 14px 26px -12px rgba(245, 180, 0, 0.78);
+  box-shadow: 0 14px 26px -12px rgba(var(--accent-rgb), 0.78);
 }
 
 .btn-gold:active:not(:disabled),
@@ -127,67 +301,67 @@
   transform: translateY(0);
 }
 
-/* Solid Black CTA Button */
+/* Solid Dark CTA Button */
 .btn-black {
-  background: #0a0a0a;
+  background: var(--header-solid);
   color: #ffffff;
   border-radius: 0.75rem;
   box-shadow: 0 12px 24px -14px rgba(0, 0, 0, 0.55);
-  transition: background-color 0.16s ease, transform 0.16s ease;
+  transition: opacity 0.16s ease, transform 0.16s ease;
 }
 
 .btn-black:hover:not(:disabled) {
-  background: #222222;
+  opacity: 0.92;
   transform: translateY(-1px);
 }
 
 /* Clean Secondary Button */
 .btn-3d-soft {
-  background: #ffffff;
-  color: #111111;
-  border: 1px solid rgba(15, 15, 15, 0.16);
+  background: var(--card-bg);
+  color: var(--ink);
+  border: 1px solid var(--card-border);
   border-radius: 9999px;
   transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease;
 }
 
 .btn-3d-soft:hover:not(:disabled) {
-  border-color: #ffc107;
-  background: #fffbeb;
-  color: #0a0a0a;
+  border-color: var(--accent-bright);
+  background: var(--accent-soft);
+  color: var(--ink);
 }
 
-/* Gold Pill Badge */
+/* Theme Accent Pill Badge */
 .gold-pill-badge {
-  background: #ffc107;
-  color: #0a0a0a;
-  box-shadow: 0 6px 14px -8px rgba(245, 180, 0, 0.7);
+  background: var(--accent-bright);
+  color: var(--accent-ink);
+  box-shadow: 0 6px 14px -8px rgba(var(--accent-rgb), 0.7);
 }
 
-/* Back-compat aliases mapped cleanly to gold/black theme */
+/* Back-compat aliases mapped dynamically to active theme */
 .purple-btn-primary {
-  background: #ffc107;
-  color: #0a0a0a;
-  box-shadow: 0 10px 22px -12px rgba(245, 180, 0, 0.65);
+  background: var(--accent-bright);
+  color: var(--accent-ink);
+  box-shadow: 0 10px 22px -12px rgba(var(--accent-rgb), 0.65);
   transition: transform 0.16s ease, background-color 0.16s ease;
 }
 .purple-btn-primary:hover:not(:disabled) {
-  background: #ffca28;
+  background: var(--accent-hover);
   transform: translateY(-1px);
 }
 .purple-pill-badge {
-  background: #ffc107;
-  color: #0a0a0a;
+  background: var(--accent-bright);
+  color: var(--accent-ink);
 }
 .purple-surface-card {
-  background: #ffffff;
-  border: 1px solid rgba(15, 15, 15, 0.08);
+  background: var(--card-bg);
+  border: 1px solid var(--card-border);
   box-shadow: 0 10px 28px -20px rgba(0, 0, 0, 0.2);
 }
 
-/* Modal / drawer jet-black luxury header & dark card fallbacks */
+/* Modal / drawer header & dark cards */
 .hero-stage-3d {
-  background: #0a0a0a;
-  border-bottom: 2px solid #ffc107;
+  background: var(--header-solid);
+  border-bottom: 2px solid var(--accent-bright);
   color: #ffffff;
 }
 .btn-3d-glass {
@@ -197,13 +371,13 @@
   transition: background-color 0.16s ease, color 0.16s ease;
 }
 .btn-3d-glass:hover {
-  background: #ffc107;
-  border-color: #ffc107;
-  color: #0a0a0a;
+  background: var(--accent-bright);
+  border-color: var(--accent-bright);
+  color: var(--accent-ink);
 }
 .dark-card-3d {
-  background: linear-gradient(135deg, #0a0a0a 0%, #1c1917 100%);
-  border: 1px solid rgba(255, 193, 7, 0.3);
+  background: linear-gradient(135deg, var(--header-solid) 0%, var(--footer-bg) 100%);
+  border: 1px solid rgba(var(--accent-rgb), 0.35);
   color: #ffffff;
   box-shadow: 0 18px 40px -22px rgba(0, 0, 0, 0.55);
 }
@@ -218,7 +392,7 @@
   display: none;
 }
 
-/* Lightweight modal entrance */
+/* Lightweight modal & sales popup animations */
 @keyframes modalIn {
   from {
     opacity: 0;
@@ -234,6 +408,21 @@
   animation: modalIn 0.2s ease-out forwards;
 }
 
+@keyframes salesPopupIn {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-sales-popup {
+  animation: salesPopupIn 0.32s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
 /* Add-to-cart badge pop */
 @keyframes cartBounce {
   0% { transform: scale(1); }
@@ -245,7 +434,7 @@
   animation: cartBounce 0.35s ease-out;
 }
 
-/* Modern dual-handle gold price range slider */
+/* Modern dual-handle theme-aware price range slider */
 .dual-range-input {
   position: absolute;
   inset-inline: 0;
@@ -271,7 +460,7 @@
   width: 20px;
   border-radius: 9999px;
   background: #ffffff;
-  border: 3px solid #f5b400;
+  border: 3px solid var(--accent);
   box-shadow: 0 3px 10px -2px rgba(0, 0, 0, 0.28);
   transition: transform 0.14s ease, box-shadow 0.14s ease;
 }
@@ -279,7 +468,7 @@
 .dual-range-input::-webkit-slider-thumb:hover,
 .dual-range-input:focus-visible::-webkit-slider-thumb {
   transform: scale(1.14);
-  box-shadow: 0 4px 14px -2px rgba(0, 0, 0, 0.3), 0 0 0 5px rgba(255, 193, 7, 0.25);
+  box-shadow: 0 4px 14px -2px rgba(0, 0, 0, 0.3), 0 0 0 5px rgba(var(--accent-rgb), 0.25);
 }
 
 .dual-range-input::-moz-range-thumb {
@@ -289,7 +478,7 @@
   width: 20px;
   border-radius: 9999px;
   background: #ffffff;
-  border: 3px solid #f5b400;
+  border: 3px solid var(--accent);
   box-shadow: 0 3px 10px -2px rgba(0, 0, 0, 0.28);
 }
 
@@ -321,6 +510,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .animate-modal-in,
+  .animate-sales-popup,
   .cart-badge-bounce {
     animation: none !important;
   }

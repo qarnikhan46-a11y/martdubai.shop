@@ -83,16 +83,7 @@ export function ProductDetailView({
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(
     product.variants.find((v) => v.isActive)?.id ?? null,
   );
-  const [showStickyBar, setShowStickyBar] = useState(false);
-
-  useEffect(() => {
-    const onScroll = () => {
-      setShowStickyBar(window.scrollY > 360);
-    };
-    window.addEventListener('scroll', onScroll, { passive: true });
-    onScroll();
-    return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  const [showStickyBar] = useState(true);
 
   useEffect(() => {
     setSelectedImage(0);
@@ -170,7 +161,7 @@ export function ProductDetailView({
   };
 
   return (
-    <div className="mx-auto max-w-[1200px] px-4 py-6 pb-28 sm:px-6 lg:py-10 lg:pb-12">
+    <div className="mx-auto max-w-[1200px] px-4 py-6 pb-40 sm:px-6 sm:pb-36 lg:py-10 lg:pb-12">
       {/* Clean Back Navigation */}
       <button
         type="button"
@@ -722,9 +713,9 @@ export function ProductDetailView({
         </div>
       )}
 
-      {/* Sticky Mobile Buy Bar (Royal Purple) */}
+      {/* Sticky Mobile Buy Bar (positioned cleanly above MobileBottomNav on mobile) */}
       {showStickyBar && (
-        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-[#F5B400]/15 bg-white/95 px-3 py-2.5 shadow-[0_-10px_28px_-12px_rgba(0,0,0,0.28)] backdrop-blur-md lg:hidden">
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t border-[#F5B400]/20 bg-white px-3 py-2 shadow-[0_-8px_22px_-12px_rgba(0,0,0,0.2)] md:bottom-0 md:py-2.5 lg:hidden">
           <div className="mx-auto flex max-w-xl items-center gap-2.5">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#FAF9F6] ring-1 ring-[#F5B400]/12">
               {primaryImg ? (

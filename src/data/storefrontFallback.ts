@@ -21,7 +21,7 @@ export const STOREFRONT_FALLBACK: StorefrontPayload = {
     shippingFeeFils: 0,
     freeDeliveryLabel: '3–5 Days Delivery across UAE',
     codBadgeText: 'Cash on Delivery',
-    activeThemeId: 'royal-purple',
+    activeThemeId: 'gold-obsidian',
     openingGateEnabled: true,
     featuredProductIds: [1039, 1019],
     homepageContent: DEFAULT_HOMEPAGE_CONTENT,

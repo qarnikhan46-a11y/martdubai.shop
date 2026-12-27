@@ -11,9 +11,11 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, getVisitorSessionId, isStaticMode } from '../lib/api';
+import { saveAbandonedCheckoutInFirebase } from '../lib/firebaseStore';
 import {
   formatAED,
   formatAEDFull,
+  type AbandonedCheckoutItem,
   type CartItem,
   type Order,
   type StoreSettings,
@@ -78,6 +80,7 @@ export function QuickCheckoutModal({
 }: QuickCheckoutModalProps) {
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
+  const [email, setEmail] = useState('');
   const [emirate, setEmirate] = useState('');
   const [address, setAddress] = useState('');
   const [couponInput, setCouponInput] = useState('');
@@ -90,12 +93,24 @@ export function QuickCheckoutModal({
 
   // Unique idempotency key per checkout session to block duplicate clicks
   const idempotencyRef = useRef<string>('');
+  // Per-session abandoned checkout draft tracking (no reads needed, debounced writes)
+  const abandonedIdRef = useRef<string>('');
+  const abandonedCreatedRef = useRef<boolean>(false);
+  const lastSavedSigRef = useRef<string>('');
+  const abandonedInFlightRef = useRef<boolean>(false);
+
   useEffect(() => {
     if (open && !confirmedOrder) {
-      idempotencyRef.current =
+      const uid =
         typeof crypto !== 'undefined' && crypto.randomUUID
           ? crypto.randomUUID()
-          : `ord-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+      idempotencyRef.current = uid;
+      if (!abandonedIdRef.current) {
+        abandonedIdRef.current = `ac-${uid}`;
+        abandonedCreatedRef.current = false;
+        lastSavedSigRef.current = '';
+      }
       setError(null);
     }
     if (!open) {
@@ -104,15 +119,113 @@ export function QuickCheckoutModal({
     }
   }, [open, confirmedOrder]);
 
+  const abandonedItems = useMemo<AbandonedCheckoutItem[]>(
+    () =>
+      items.slice(0, 20).map((it) => ({
+        productId: it.productId,
+        productTitle: it.title,
+        productImage: it.imageUrl,
+        variantName: it.variantName,
+        bundleLabel: it.bundleLabel,
+        packs: it.packs,
+        lineTotalFils: it.lineTotalFils,
+      })),
+    [items],
+  );
+
+  const fallbackSubtotalForLead = useMemo(
+    () => items.reduce((acc, it) => acc + it.lineTotalFils, 0),
+    [items],
+  );
+
+  const saveDraftLead = useMemo(
+    () => async (overrideStatus: 'abandoned' | 'recovered' = 'abandoned', orderNumber = '') => {
+      if (isStaticMode()) return;
+      const cleanName = fullName.trim();
+      const cleanPhone = phone.trim();
+      const cleanEmail = email.trim();
+      if (cleanName.length < 2 && cleanPhone.length < 5 && cleanEmail.length < 4) return;
+      if (!abandonedIdRef.current) {
+        const uid =
+          typeof crypto !== 'undefined' && crypto.randomUUID
+            ? crypto.randomUUID()
+            : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+        abandonedIdRef.current = `ac-${uid}`;
+      }
+      const effectiveCoupon = (appliedCoupon || couponInput).trim().toUpperCase();
+      const sub = quote ? quote.subtotalFils : fallbackSubtotalForLead;
+      const itemCount = items.reduce((acc, it) => acc + Math.max(1, it.packs), 0);
+      const sig = JSON.stringify([
+        cleanName,
+        cleanPhone,
+        cleanEmail,
+        emirate.trim(),
+        address.trim(),
+        effectiveCoupon,
+        sub,
+        itemCount,
+        abandonedItems.map((i) => `${i.productId}:${i.packs}:${i.lineTotalFils}`).join(','),
+        overrideStatus,
+        orderNumber,
+      ]);
+      if (sig === lastSavedSigRef.current) return;
+      if (overrideStatus === 'abandoned' && abandonedInFlightRef.current) return;
+
+      abandonedInFlightRef.current = true;
+      const isNew = !abandonedCreatedRef.current;
+      const ok = await saveAbandonedCheckoutInFirebase({
+        checkoutId: abandonedIdRef.current,
+        sessionId: getVisitorSessionId(),
+        customerName: cleanName,
+        customerPhone: cleanPhone,
+        customerEmail: cleanEmail,
+        emirate: emirate.trim(),
+        address: address.trim(),
+        couponCode: effectiveCoupon,
+        subtotalFils: sub,
+        itemCount,
+        items: abandonedItems,
+        status: overrideStatus,
+        recoveredOrderNumber: orderNumber,
+        isNew,
+      });
+      abandonedInFlightRef.current = false;
+      if (ok) {
+        abandonedCreatedRef.current = true;
+        lastSavedSigRef.current = sig;
+      }
+    },
+    [fullName, phone, email, emirate, address, appliedCoupon, couponInput, quote, fallbackSubtotalForLead, items, abandonedItems],
+  );
+
+  // Debounced auto-save whenever shopper fills checkout info without submitting (2s debounce)
+  useEffect(() => {
+    if (!open || confirmedOrder || items.length === 0) return;
+    const hasContact =
+      fullName.trim().length >= 2 || phone.trim().length >= 5 || email.trim().length >= 4;
+    if (!hasContact) return;
+    const timer = window.setTimeout(() => {
+      void saveDraftLead('abandoned');
+    }, 2000);
+    return () => window.clearTimeout(timer);
+  }, [open, confirmedOrder, items.length, fullName, phone, email, emirate, address, appliedCoupon, saveDraftLead]);
+
+  const handleCloseWithCapture = () => {
+    if (!confirmedOrder && items.length > 0) {
+      void saveDraftLead('abandoned');
+    }
+    onClose();
+  };
+
   // Escape key closes modal
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleCloseWithCapture();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open, onClose]);
+  });
 
   const quotePayload = useMemo(
     () =>
@@ -200,6 +313,11 @@ export function QuickCheckoutModal({
 
     const combinedAddress = `${cleanEmirate} — ${cleanAddr}`;
 
+    const effectiveCoupon = (appliedCoupon || couponInput).trim().toUpperCase();
+    if (effectiveCoupon && effectiveCoupon !== appliedCoupon) {
+      setAppliedCoupon(effectiveCoupon);
+    }
+
     setSubmitting(true);
     setError(null);
     try {
@@ -209,13 +327,41 @@ export function QuickCheckoutModal({
           customerName: cleanName,
           customerPhone: cleanPhone,
           deliveryAddress: combinedAddress,
-          couponCode: appliedCoupon || null,
+          couponCode: effectiveCoupon || null,
           idempotencyKey: idempotencyRef.current,
           sessionId: getVisitorSessionId(),
           items: quotePayload,
         }),
       });
       setConfirmedOrder(res.order);
+      if (abandonedCreatedRef.current && abandonedIdRef.current) {
+        const recId = abandonedIdRef.current;
+        const cleanName = fullName.trim();
+        const cleanPhone = phone.trim();
+        const cleanEmail = email.trim();
+        const effectiveCoupon = (appliedCoupon || couponInput).trim().toUpperCase();
+        const sub = quote ? quote.subtotalFils : fallbackSubtotalForLead;
+        const itemCount = items.reduce((acc, it) => acc + Math.max(1, it.packs), 0);
+        void saveAbandonedCheckoutInFirebase({
+          checkoutId: recId,
+          sessionId: getVisitorSessionId(),
+          customerName: cleanName,
+          customerPhone: cleanPhone,
+          customerEmail: cleanEmail,
+          emirate: emirate.trim(),
+          address: address.trim(),
+          couponCode: effectiveCoupon,
+          subtotalFils: sub,
+          itemCount,
+          items: abandonedItems,
+          status: 'recovered',
+          recoveredOrderNumber: res.order.orderNumber,
+          isNew: false,
+        });
+      }
+      abandonedIdRef.current = '';
+      abandonedCreatedRef.current = false;
+      lastSavedSigRef.current = '';
       onOrderPlaced(res.order);
       onClearCart();
       setCouponInput('');
@@ -240,27 +386,27 @@ export function QuickCheckoutModal({
       aria-modal="true"
       aria-labelledby="quick-checkout-title"
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget) handleCloseWithCapture();
       }}
     >
-      <div className="animate-modal-in flex max-h-[94svh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-[#F5F5F3] text-[#0A0A0A] shadow-2xl sm:rounded-3xl">
-        {/* Header — Crisp Jet Black with Gold Accent Border */}
-        <div className="flex items-center justify-between border-b-2 border-[#FFC107] bg-[#0A0A0A] px-4 py-4 text-white sm:px-5">
+      <div className="animate-modal-in flex max-h-[94svh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-[var(--bg)] text-[var(--ink)] shadow-2xl sm:rounded-3xl">
+        {/* Header — Active Theme Header with Accent Border */}
+        <div className="flex items-center justify-between border-b-2 border-[var(--accent-bright)] bg-[var(--header-solid)] px-4 py-4 text-white sm:px-5">
           <div className="min-w-0 pr-3">
             <h2 id="quick-checkout-title" className="font-editorial text-xl font-bold leading-tight text-white sm:text-2xl">
               {confirmedOrder ? 'Order Confirmed!' : 'Your Cart & COD Checkout'}
             </h2>
             {!confirmedOrder && (
-              <p className="mt-0.5 text-xs font-medium text-[#FFC107]">
+              <p className="mt-0.5 text-xs font-medium text-[var(--accent-secondary)]">
                 FREE Cash on Delivery · 3–5 Days · All 7 UAE Emirates
               </p>
             )}
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleCloseWithCapture}
             aria-label="Close checkout"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/12 text-white transition hover:border-[#FFC107] hover:bg-[#FFC107] hover:text-[#0A0A0A]"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/25 bg-white/12 text-white transition hover:border-[var(--accent-bright)] hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)]"
           >
             <X className="h-5 w-5" />
           </button>
@@ -283,10 +429,10 @@ export function QuickCheckoutModal({
               <div className="panel-3d mt-5 rounded-2xl p-4 text-left">
                 <div className="flex items-center justify-between border-b border-slate-200/80 pb-3">
                   <div>
-                    <div className="text-[11px] font-bold uppercase tracking-wider text-[#52525B]">Order Number</div>
-                    <div className="font-mono text-lg font-extrabold text-[#B88400]">{confirmedOrder.orderNumber}</div>
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--ink-muted)]">Order Number</div>
+                    <div className="font-mono text-lg font-extrabold text-[var(--accent-depth)]">{confirmedOrder.orderNumber}</div>
                   </div>
-                  <span className="rounded-lg bg-[#FFF8DC] px-2.5 py-1 text-xs font-bold text-[#0A0A0A] ring-1 ring-[#FFC107]">
+                  <span className="rounded-lg bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-bold text-[var(--ink)] ring-1 ring-[var(--accent-bright)]">
                     {confirmedOrder.status}
                   </span>
                 </div>
@@ -367,8 +513,8 @@ export function QuickCheckoutModal({
                   const lineTotal = qItem ? qItem.lineTotalFils : it.lineTotalFils;
                   const savings = qItem ? qItem.bundleSavingsFils : Math.max(0, it.regularTotalFils - it.lineTotalFils);
                   return (
-                    <div key={it.key} className="flex items-center gap-3 rounded-2xl border border-black/8 bg-white p-3 shadow-xs">
-                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[#F5F5F3] p-1">
+                    <div key={it.key} className="flex items-center gap-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] p-3 shadow-xs">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--surface-soft)] p-1">
                         {it.imageUrl ? (
                           <img
                             src={it.imageUrl}
@@ -377,33 +523,33 @@ export function QuickCheckoutModal({
                             referrerPolicy="no-referrer"
                           />
                         ) : (
-                          <Tag className="h-5 w-5 text-[#71717A]" />
+                          <Tag className="h-5 w-5 text-[var(--ink-muted)]" />
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-bold text-[#0A0A0A]">{it.title}</div>
-                        <div className="mt-0.5 truncate text-xs font-medium text-[#52525B]">
+                        <div className="truncate text-sm font-bold text-[var(--ink)]">{it.title}</div>
+                        <div className="mt-0.5 truncate text-xs font-medium text-[var(--ink-secondary)]">
                           {it.bundleLabel ? it.bundleLabel : `${it.bundleQuantity} unit`}
                           {it.variantName ? ` · ${it.variantName}` : ''}
                         </div>
                         <div className="mt-1.5 flex items-center gap-2">
-                          <div className="inline-flex items-center rounded-lg border border-black/15 bg-[#F5F5F3]">
+                          <div className="inline-flex items-center rounded-lg border border-[var(--ink-line)] bg-[var(--surface-soft)]">
                             <button
                               type="button"
                               onClick={() => onUpdatePacks(it.key, -1)}
                               aria-label="Decrease quantity"
-                              className="flex h-7 w-7 items-center justify-center rounded-l-lg text-[#0A0A0A] hover:bg-[#FFC107]/40"
+                              className="flex h-7 w-7 items-center justify-center rounded-l-lg text-[var(--ink)] hover:bg-[var(--accent-soft)]"
                             >
                               <Minus className="h-3.5 w-3.5" />
                             </button>
-                            <span className="min-w-[26px] text-center text-xs font-bold text-[#0A0A0A] tabular-nums">
+                            <span className="min-w-[26px] text-center text-xs font-bold text-[var(--ink)] tabular-nums">
                               {it.packs}
                             </span>
                             <button
                               type="button"
                               onClick={() => onUpdatePacks(it.key, 1)}
                               aria-label="Increase quantity"
-                              className="flex h-7 w-7 items-center justify-center rounded-r-lg text-[#0A0A0A] hover:bg-[#FFC107]/40"
+                              className="flex h-7 w-7 items-center justify-center rounded-r-lg text-[var(--ink)] hover:bg-[var(--accent-soft)]"
                             >
                               <Plus className="h-3.5 w-3.5" />
                             </button>
@@ -412,16 +558,16 @@ export function QuickCheckoutModal({
                             type="button"
                             onClick={() => onRemoveItem(it.key)}
                             aria-label="Remove item"
-                            className="rounded-lg p-1 text-[#71717A] transition hover:bg-red-50 hover:text-[#DC2626]"
+                            className="rounded-lg p-1 text-[var(--ink-muted)] transition hover:bg-red-50 hover:text-[var(--sale)]"
                           >
                             <Trash2 className="h-4 w-4" />
                           </button>
                         </div>
                       </div>
                       <div className="shrink-0 text-right">
-                        <div className="tabular-nums text-sm font-extrabold text-[#0A0A0A]">{formatAEDFull(lineTotal)}</div>
+                        <div className="tabular-nums text-sm font-extrabold text-[var(--ink)]">{formatAEDFull(lineTotal)}</div>
                         {savings > 0 && (
-                          <div className="mt-0.5 text-[11px] font-bold text-[#DC2626]">
+                          <div className="mt-0.5 text-[11px] font-bold text-[var(--sale)]">
                             Save {formatAEDFull(savings)}
                           </div>
                         )}
@@ -434,19 +580,25 @@ export function QuickCheckoutModal({
               {/* Coupon input */}
               <div className="panel-3d rounded-2xl p-3">
                 <div className="flex items-center gap-2">
-                  <Tag className="h-4 w-4 shrink-0 text-[#F5B400]" />
+                  <Tag className="h-4 w-4 shrink-0 text-[var(--accent-depth)]" />
                   <input
                     type="text"
                     value={couponInput}
                     onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (couponInput.trim()) handleApplyCoupon();
+                      }
+                    }}
                     placeholder="Coupon code (optional)"
-                    className="h-9 flex-1 bg-transparent text-sm font-semibold uppercase tracking-wide outline-none placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-[#94A3B8]"
+                    className="h-9 flex-1 bg-transparent text-sm font-semibold uppercase tracking-wide outline-none placeholder:font-normal placeholder:normal-case placeholder:tracking-normal placeholder:text-[var(--ink-muted)]"
                   />
                   {appliedCoupon ? (
                     <button
                       type="button"
                       onClick={handleRemoveCoupon}
-                      className="rounded-lg bg-slate-100 px-3 py-1.5 text-xs font-bold text-[#334155] hover:bg-slate-200"
+                      className="rounded-lg bg-[var(--surface-soft)] px-3 py-1.5 text-xs font-bold text-[var(--ink)] hover:opacity-85"
                     >
                       Remove
                     </button>
@@ -455,23 +607,23 @@ export function QuickCheckoutModal({
                       type="button"
                       onClick={handleApplyCoupon}
                       disabled={!couponInput.trim() || quoting}
-                      className="rounded-lg bg-[#0A0A0A] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[#FFC107] hover:text-[#0A0A0A] disabled:opacity-40"
+                      className="rounded-lg bg-[var(--header-solid)] px-3.5 py-1.5 text-xs font-bold text-white transition hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] disabled:opacity-40"
                     >
                       Apply
                     </button>
                   )}
                 </div>
                 {quote?.couponMessage && (
-                  <p className={`mt-1.5 text-xs font-semibold ${quote.couponValid ? 'text-[#059669]' : 'text-rose-600'}`}>
+                  <p className={`mt-1.5 text-xs font-semibold ${quote.couponValid ? 'text-[#059669]' : 'text-[var(--sale)]'}`}>
                     {quote.couponMessage}
                   </p>
                 )}
               </div>
 
               {/* Delivery details with Emirates dropdown + unrestricted Address field */}
-              <div className="space-y-3 rounded-2xl border border-black/8 bg-white p-4 shadow-xs">
-                <div className="text-xs font-extrabold uppercase tracking-wider text-[#0A0A0A]">
-                  Delivery Details <span className="text-[#DC2626]">(Cash on Delivery)</span>
+              <div className="space-y-3 rounded-2xl border border-[var(--card-border)] bg-[var(--card-bg)] p-4 shadow-xs">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-[var(--ink)]">
+                  Delivery Details <span className="text-[var(--sale)]">(Cash on Delivery)</span>
                 </div>
                 <div>
                   <label htmlFor="cod-name" className="mb-1 block text-xs font-bold text-[#334155]">
@@ -500,6 +652,20 @@ export function QuickCheckoutModal({
                     value={phone}
                     onChange={(e) => setPhone(e.target.value)}
                     placeholder="e.g. 050 123 4567"
+                    className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="cod-email" className="mb-1 block text-xs font-bold text-[#334155]">
+                    Email <span className="font-normal text-slate-400">(optional)</span>
+                  </label>
+                  <input
+                    id="cod-email"
+                    type="email"
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
                     className="h-11 w-full rounded-xl border border-slate-200 bg-[#F8FAFC] px-3.5 text-sm font-medium outline-none transition focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/20"
                   />
                 </div>
@@ -598,12 +764,12 @@ export function QuickCheckoutModal({
 
         {/* Footer CTA */}
         {!confirmedOrder && items.length > 0 && (
-          <div className="border-t border-black/10 bg-white px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5">
+          <div className="border-t border-[var(--ink-line)] bg-[var(--card-bg)] px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5">
             <button
               type="submit"
               form="quick-cod-form"
               disabled={submitting || quoting}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[#FFC107] text-sm font-black text-[#0A0A0A] shadow-md transition hover:bg-[#ffca28] disabled:opacity-55 sm:h-13 sm:text-base"
+              className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-[var(--accent-bright)] text-sm font-black text-[var(--accent-ink)] shadow-md transition hover:bg-[var(--accent-hover)] disabled:opacity-55 sm:h-13 sm:text-base"
             >
               {submitting ? (
                 <>

@@ -11,84 +11,101 @@ export function StoryAndJourneySection({ content, onShopNow }: StoryAndJourneySe
   const storyImg = content.storyImageUrl || PURPLE_ASSETS.storyBags;
 
   return (
-    <section
-      id="our-story"
-      className="mx-auto grid w-full max-w-[1360px] grid-cols-1 gap-4 px-4 sm:px-6 lg:grid-cols-2 lg:gap-5"
-    >
-      {/* LEFT — Our Story */}
-      <div className="luxe-card flex flex-col justify-between gap-5 overflow-hidden rounded-[24px] bg-gradient-to-br from-white via-[#FFFDF5] to-[#FFF2C2] p-6 sm:p-7 md:flex-row md:items-center">
-        <div className="max-w-md md:pr-2">
-          <span className="gold-pill-badge inline-flex items-center rounded-full px-3.5 py-1 text-[10px] font-black uppercase tracking-wider">
-            {content.storyBadge}
-          </span>
-          <h2 className="font-editorial mt-3 text-2xl font-bold leading-[1.12] text-[#0A0A0A] sm:text-3xl">
-            {content.storyHeading}{' '}
-            <span className="block italic text-[#B88400]">{content.storyHighlight}</span>
-          </h2>
-          <p className="mt-3 text-xs leading-relaxed text-[#3F3F46] sm:text-sm">
-            {content.storyBody}
-          </p>
-          <button
-            type="button"
-            onClick={onShopNow}
-            className="btn-gold mt-5 inline-flex h-10 items-center gap-2 px-6 text-xs font-extrabold sm:h-11 sm:text-sm"
-          >
-            {content.storyCtaLabel}
-            <ArrowRight className="h-4 w-4" />
-          </button>
-        </div>
+    <div id="our-story" className="mx-auto w-full max-w-[1180px] space-y-6 px-4 sm:px-6">
+      {/* Row 6: Our Story (Full-Width Dedicated Section) */}
+      <section
+        className="luxe-card overflow-hidden rounded-[24px] p-6 sm:p-8 lg:p-10"
+        style={{
+          background:
+            'linear-gradient(135deg, var(--card-bg) 0%, var(--accent-soft) 100%)',
+        }}
+      >
+        <div className="flex flex-col items-center justify-between gap-6 md:flex-row lg:gap-10">
+          <div className="max-w-xl flex-1">
+            <span className="gold-pill-badge inline-flex items-center rounded-full px-3.5 py-1 text-[10px] font-black uppercase tracking-wider">
+              {content.storyBadge}
+            </span>
+            <h2 className="font-editorial mt-3 text-2xl font-bold leading-[1.12] text-[var(--ink)] sm:text-3xl lg:text-4xl">
+              {content.storyHeading}{' '}
+              <span className="block italic text-[var(--accent-depth)]">{content.storyHighlight}</span>
+            </h2>
+            <p className="mt-3 text-xs leading-relaxed text-[var(--ink-secondary)] sm:text-sm">
+              {content.storyBody}
+            </p>
+            <button
+              type="button"
+              onClick={onShopNow}
+              className="btn-gold mt-5 inline-flex h-11 items-center gap-2 px-7 text-xs font-extrabold sm:text-sm"
+            >
+              {content.storyCtaLabel}
+              <ArrowRight className="h-4 w-4" />
+            </button>
+          </div>
 
-        <div className="shrink-0 md:w-[42%]">
-          <div className="overflow-hidden rounded-2xl border-2 border-white bg-white shadow-lg">
-            <img
-              src={storyImg}
-              alt="MART DUBAI.SHOP"
-              loading="lazy"
-              className="aspect-[4/3] w-full object-cover"
-            />
+          <div className="w-full shrink-0 md:w-[38%]">
+            <div className="overflow-hidden rounded-2xl border-2 border-white bg-white shadow-lg">
+              <img
+                src={storyImg}
+                alt="MART DUBAI.SHOP"
+                loading="lazy"
+                className="aspect-[4/3] w-full object-cover"
+              />
+            </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      {/* RIGHT — Our Journey with Gold Vertical Timeline */}
-      <div className="luxe-card flex flex-col justify-between gap-5 overflow-hidden rounded-[24px] bg-white p-6 sm:flex-row sm:items-center sm:p-7">
-        <div className="max-w-sm">
-          <span className="gold-pill-badge inline-flex items-center rounded-full px-3.5 py-1 text-[10px] font-black uppercase tracking-wider">
-            {content.journeyBadge}
-          </span>
-          <h2 className="font-editorial mt-3 text-2xl font-bold leading-[1.12] text-[#0A0A0A] sm:text-3xl">
-            {content.journeyHeading}
-          </h2>
-          <p className="mt-3 text-xs leading-relaxed text-[#52525B] sm:text-sm">
-            {content.journeyDescription}
-          </p>
-        </div>
+      {/* Row 7: Our Journey (Full-Width Dedicated Section) */}
+      <section className="luxe-card overflow-hidden rounded-[24px] bg-[var(--card-bg)] p-6 sm:p-8 lg:p-10">
+        <div className="flex flex-col justify-between gap-8 md:flex-row md:items-center lg:gap-12">
+          <div className="max-w-lg flex-1">
+            <span className="gold-pill-badge inline-flex items-center rounded-full px-3.5 py-1 text-[10px] font-black uppercase tracking-wider">
+              {content.journeyBadge}
+            </span>
+            <h2 className="font-editorial mt-3 text-2xl font-bold leading-[1.12] text-[var(--ink)] sm:text-3xl lg:text-4xl">
+              {content.journeyHeading}
+            </h2>
+            <p className="mt-3 text-xs leading-relaxed text-[var(--ink-secondary)] sm:text-sm">
+              {content.journeyDescription}
+            </p>
+          </div>
 
-        <div className="relative shrink-0 pl-9 sm:w-[46%] sm:pl-10">
-          <div
-            aria-hidden="true"
-            className="absolute bottom-3 left-3.5 top-3 w-[3px] rounded-full bg-gradient-to-b from-[#FFE082] via-[#FFC107] to-[#E0A300] sm:left-4"
-          />
-          <ol className="space-y-4">
-            {content.journeySteps.map((st, idx) => (
-              <li key={`${st.step}-${idx}`} className="relative">
-                <span className="absolute -left-9 top-0.5 flex h-7 w-7 items-center justify-center rounded-full bg-[#FFC107] text-[#0A0A0A] shadow-sm ring-4 ring-white sm:-left-10">
-                  <Star className="h-3.5 w-3.5 fill-current" />
-                </span>
-                <p className="text-[10px] font-black uppercase tracking-wider text-[#B88400]">
-                  {st.step}
-                </p>
-                <p className="font-editorial text-sm font-bold text-[#0A0A0A]">{st.title}</p>
-                {st.description && (
-                  <p className="mt-0.5 text-[11px] leading-snug text-[#52525B]">
-                    {st.description}
+          <div className="relative w-full shrink-0 pl-10 md:w-[44%]">
+            <div
+              aria-hidden="true"
+              className="absolute bottom-3 left-3.5 top-3 w-[3px] rounded-full sm:left-4"
+              style={{
+                background:
+                  'linear-gradient(to bottom, var(--accent-secondary), var(--accent-bright), var(--accent-depth))',
+              }}
+            />
+            <ol className="space-y-5">
+              {content.journeySteps.map((st, idx) => (
+                <li key={`${st.step}-${idx}`} className="relative">
+                  <span
+                    className="absolute -left-10 top-0.5 flex h-7 w-7 items-center justify-center rounded-full shadow-sm ring-4 ring-white"
+                    style={{
+                      backgroundColor: 'var(--accent-bright)',
+                      color: 'var(--accent-ink)',
+                    }}
+                  >
+                    <Star className="h-3.5 w-3.5 fill-current" />
+                  </span>
+                  <p className="text-[10px] font-black uppercase tracking-wider text-[var(--accent-depth)]">
+                    {st.step}
                   </p>
-                )}
-              </li>
-            ))}
-          </ol>
+                  <p className="font-editorial text-base font-bold text-[var(--ink)]">{st.title}</p>
+                  {st.description && (
+                    <p className="mt-0.5 text-xs leading-snug text-[var(--ink-secondary)]">
+                      {st.description}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </div>
         </div>
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }

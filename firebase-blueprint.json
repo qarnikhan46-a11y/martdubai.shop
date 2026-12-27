@@ -253,6 +253,29 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "createdAt"]
+    },
+    "AbandonedCheckout": {
+      "title": "AbandonedCheckout",
+      "description": "Incomplete checkout lead captured when a visitor enters contact info without placing an order (PII isolated; Admin-only read/list/delete).",
+      "type": "object",
+      "properties": {
+        "checkoutId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "sessionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "customerPhone": { "type": "string", "maxLength": 40 },
+        "customerEmail": { "type": "string", "maxLength": 160 },
+        "emirate": { "type": "string", "maxLength": 60 },
+        "address": { "type": "string", "maxLength": 500 },
+        "couponCode": { "type": "string", "maxLength": 40 },
+        "subtotalFils": { "type": "integer" },
+        "itemCount": { "type": "integer" },
+        "items": { "type": "array" },
+        "status": { "type": "string", "enum": ["abandoned", "contacted", "recovered"] },
+        "recoveredOrderNumber": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["checkoutId", "sessionId", "subtotalFils", "itemCount", "items", "status", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -303,6 +326,10 @@
     "/newsletterSubscribers/{subId}": {
       "schema": { "$ref": "#/entities/NewsletterSubscriber" },
       "description": "Newsletter subscriber emails keyed by SHA-256 hash (public create, Admin-only list/delete)."
+    },
+    "/abandonedCheckouts/{checkoutId}": {
+      "schema": { "$ref": "#/entities/AbandonedCheckout" },
+      "description": "Incomplete checkout leads with customer contact & cart snapshot (public write-only create/update on own draft, Admin-only read/list/delete)."
     }
   }
 }

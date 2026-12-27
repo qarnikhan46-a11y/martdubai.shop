@@ -4,8 +4,10 @@ import {
   ArrowUp,
   Check,
   Copy,
+  Download,
   Edit3,
   ExternalLink,
+  FileSpreadsheet,
   Loader2,
   Plus,
   RefreshCw,
@@ -14,7 +16,10 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch, buildWhatsAppUrl, uploadImageFile } from '../lib/api';
-import { replaceCatalogWithShopifyImport } from '../lib/firebaseStore';
+import {
+  importProductsFromCsvRows,
+  type CsvImportRow,
+} from '../lib/firebaseStore';
 import { getCurrencyByCode, GLOBAL_CURRENCIES } from '../shared/currencies';
 import { ImageDropZone } from './ImageDropZone';
 import {
@@ -50,23 +55,223 @@ export function AdminProductsPanel({
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [confirmSyncCatalog, setConfirmSyncCatalog] = useState(false);
-  const [syncingCatalog, setSyncingCatalog] = useState(false);
+  const [importingCsvFile, setImportingCsvFile] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState('');
 
-  const handleSyncCsvCatalog = async () => {
-    setSyncingCatalog(true);
+  const parseCsvMatrix = (text: string): string[][] => {
+    const rows: string[][] = [];
+    let row: string[] = [];
+    let cell = '';
+    let inQuotes = false;
+    const clean = text.replace(/^\uFEFF/, '');
+    for (let i = 0; i < clean.length; i += 1) {
+      const ch = clean[i];
+      if (inQuotes) {
+        if (ch === '"' && clean[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else if (ch === '"') {
+          inQuotes = false;
+        } else {
+          cell += ch;
+        }
+      } else if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === ',') {
+        row.push(cell);
+        cell = '';
+      } else if (ch === '\r' && clean[i + 1] === '\n') {
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+        i += 1;
+      } else if (ch === '\n' || ch === '\r') {
+        row.push(cell);
+        rows.push(row);
+        row = [];
+        cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+    if (cell.length > 0 || row.length > 0) {
+      row.push(cell);
+      rows.push(row);
+    }
+    return rows.filter((r) => r.some((c) => c.trim().length > 0));
+  };
+
+  const handleImportCsvFile = async (file: File) => {
+    setImportingCsvFile(true);
     try {
-      const res = await replaceCatalogWithShopifyImport();
-      setConfirmSyncCatalog(false);
+      const text = await file.text();
+      const matrix = parseCsvMatrix(text);
+      if (matrix.length < 2) {
+        throw new Error('CSV file must include a header row and at least one product row.');
+      }
+      const headers = matrix[0].map((h) => h.trim().toLowerCase());
+      const col = (...names: string[]) => {
+        for (const name of names) {
+          const idx = headers.indexOf(name.toLowerCase());
+          if (idx >= 0) return idx;
+        }
+        return -1;
+      };
+
+      const iHandle = col('handle', 'slug');
+      const iTitle = col('title', 'name', 'product title', 'product name');
+      const iDesc = col('body (html)', 'description', 'product description');
+      const iCat = col('product category', 'category', 'collection', 'type', 'product type');
+      const iTags = col('tags');
+      const iSku = col('variant sku', 'sku');
+      const iPrice = col('variant price', 'price', 'sale price');
+      const iCompare = col('variant compare at price', 'compare at price', 'regular price', 'original price');
+      const iStock = col('variant inventory qty', 'stock', 'inventory', 'quantity', 'qty');
+      const iImg = col('image src', 'image', 'image url', 'images');
+      const iStatus = col('status');
+
+      if (iTitle < 0 && iHandle < 0) {
+        throw new Error('Could not find a "Title" or "Handle" column in the CSV header.');
+      }
+
+      const grouped = new Map<string, CsvImportRow>();
+      for (const r of matrix.slice(1)) {
+        const handle = iHandle >= 0 ? (r[iHandle] || '').trim() : '';
+        const title = iTitle >= 0 ? (r[iTitle] || '').trim() : '';
+        const imgUrl = iImg >= 0 ? (r[iImg] || '').trim() : '';
+        const key = (handle || title).toLowerCase();
+        if (!key) continue;
+
+        const existing = grouped.get(key);
+        if (existing) {
+          if (imgUrl && !existing.imageUrls.includes(imgUrl)) {
+            existing.imageUrls.push(imgUrl);
+          }
+          if (!existing.title && title) existing.title = title;
+          continue;
+        }
+
+        if (!title) continue;
+        const rawPrice = iPrice >= 0 ? Number(String(r[iPrice] || '').replace(/[^\d.]/g, '')) : 0;
+        const rawCompare = iCompare >= 0 ? Number(String(r[iCompare] || '').replace(/[^\d.]/g, '')) : 0;
+        const hasSale = Number.isFinite(rawCompare) && rawCompare > rawPrice && rawPrice > 0;
+        const regularPriceAed = hasSale ? rawCompare : Number.isFinite(rawPrice) ? rawPrice : 0;
+        const salePriceAed = hasSale ? rawPrice : null;
+
+        const rawCat = iCat >= 0 ? (r[iCat] || '').trim() : '';
+        const category = rawCat.includes('>') ? rawCat.split('>').pop()?.trim() || rawCat : rawCat;
+        const tags =
+          iTags >= 0
+            ? String(r[iTags] || '')
+                .split(',')
+                .map((t) => t.trim())
+                .filter(Boolean)
+            : [];
+        const rawStatus = iStatus >= 0 ? String(r[iStatus] || '').trim().toLowerCase() : 'active';
+        const status: ProductStatus =
+          rawStatus === 'draft' || rawStatus === 'archived' ? rawStatus : 'active';
+
+        grouped.set(key, {
+          title,
+          slug: handle || undefined,
+          sku: iSku >= 0 ? (r[iSku] || '').trim() : '',
+          description: iDesc >= 0 ? (r[iDesc] || '').trim() : '',
+          category,
+          regularPriceAed,
+          salePriceAed,
+          stockQty: iStock >= 0 ? Number(String(r[iStock] || '').replace(/[^\d-]/g, '')) : 50,
+          tags,
+          imageUrls: imgUrl ? [imgUrl] : [],
+          status,
+        });
+      }
+
+      const rows = Array.from(grouped.values());
+      const res = await importProductsFromCsvRows(rows);
       notify(
-        `Catalog replaced: ${res.importedCategories} collections & ${res.importedProducts} products synced (removed ${res.deletedProducts} old products).`,
+        `CSV imported: ${res.importedProducts} products added/updated & ${res.createdCategories} new categories created.`,
       );
       await onChanged();
     } catch (err) {
-      notify(err instanceof Error ? err.message : 'Failed to sync CSV catalog', true);
+      notify(err instanceof Error ? err.message : 'Failed to import CSV file', true);
     } finally {
-      setSyncingCatalog(false);
+      setImportingCsvFile(false);
+    }
+  };
+
+  const handleExportProductsCsv = () => {
+    try {
+      if (products.length === 0) {
+        notify('No products available to export.', true);
+        return;
+      }
+      const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const categoryById = new Map(categories.map((c) => [c.id, c.name]));
+      const headers = [
+        'Handle',
+        'Title',
+        'Body (HTML)',
+        'Product Category',
+        'Tags',
+        'Variant SKU',
+        'Variant Price',
+        'Variant Compare At Price',
+        'Variant Inventory Qty',
+        'Image Src',
+        'Status',
+      ];
+      const rows: string[] = [headers.map(esc).join(',')];
+
+      for (const p of products) {
+        const hasSale =
+          p.salePriceFils !== null &&
+          p.salePriceFils < p.regularPriceFils &&
+          p.regularPriceFils > 0;
+        const priceAed = (p.effectivePriceFils / 100).toFixed(2);
+        const compareAtAed = hasSale ? (p.regularPriceFils / 100).toFixed(2) : '';
+        const catName = p.categoryId ? categoryById.get(p.categoryId) || p.categoryName || '' : p.categoryName || '';
+        const tagsStr = Array.isArray(p.tags) ? p.tags.join(', ') : '';
+        const primaryImg = p.images[0]?.url || '';
+
+        rows.push(
+          [
+            p.slug || '',
+            p.title || '',
+            p.description || p.shortDesc || '',
+            catName,
+            tagsStr,
+            p.sku || '',
+            priceAed,
+            compareAtAed,
+            p.stockQty ?? 0,
+            primaryImg,
+            p.status || 'active',
+          ]
+            .map(esc)
+            .join(','),
+        );
+
+        // Additional images as Shopify-compatible continuation rows
+        for (let i = 1; i < p.images.length; i += 1) {
+          const extraUrl = p.images[i]?.url || '';
+          if (!extraUrl) continue;
+          rows.push([p.slug || '', '', '', '', '', '', '', '', '', extraUrl, ''].map(esc).join(','));
+        }
+      }
+
+      const blob = new Blob([rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'mart-dubai-products.csv';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      notify(`Exported ${products.length} products to mart-dubai-products.csv.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to export CSV', true);
     }
   };
 
@@ -358,45 +563,44 @@ export function AdminProductsPanel({
           <p className="text-sm text-slate-500">Manage inventory, AED pricing, images, variants, SEO, and quantity bundles.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {confirmSyncCatalog ? (
-            <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#FFC107] bg-[#0A0A0A] px-3 py-2 text-white shadow-md">
-              <span className="text-xs font-semibold text-zinc-100">
-                Delete ALL old products/collections &amp; load 8 collections + 39 CSV products?
-              </span>
-              <button
-                type="button"
-                disabled={syncingCatalog}
-                onClick={handleSyncCsvCatalog}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FFC107] px-3 text-xs font-black text-[#0A0A0A] hover:bg-[#ffca28] disabled:opacity-60"
-              >
-                {syncingCatalog ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-                {syncingCatalog ? 'Replacing...' : 'Yes, Replace Now'}
-              </button>
-              <button
-                type="button"
-                disabled={syncingCatalog}
-                onClick={() => setConfirmSyncCatalog(false)}
-                className="h-8 rounded-lg border border-white/25 bg-white/10 px-2.5 text-xs font-semibold text-white hover:bg-white/20"
-              >
-                Cancel
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setConfirmSyncCatalog(true)}
-              className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#FFC107] px-4 text-sm font-black text-[#0A0A0A] shadow-sm transition hover:bg-[#ffca28]"
-            >
-              <RefreshCw className="h-4 w-4" />
-              Sync CSV Catalog (8 Collections · 39 Products)
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleExportProductsCsv}
+            disabled={products.length === 0}
+            className="inline-flex h-10 items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-[#0A0A0A] shadow-xs transition hover:border-[#0A0A0A] hover:bg-slate-50 disabled:opacity-45"
+          >
+            <Download className="h-4 w-4 text-slate-700" />
+            Export CSV
+          </button>
+          <label
+            className={`inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 text-sm font-bold text-[#0A0A0A] shadow-xs transition hover:border-[#0A0A0A] hover:bg-slate-50 ${
+              importingCsvFile ? 'pointer-events-none opacity-60' : ''
+            }`}
+          >
+            {importingCsvFile ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-4 w-4 text-emerald-600" />
+            )}
+            {importingCsvFile ? 'Importing CSV...' : 'Import CSV File'}
+            <input
+              type="file"
+              accept=".csv,text/csv"
+              disabled={importingCsvFile}
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleImportCsvFile(file);
+                e.target.value = '';
+              }}
+            />
+          </label>
           <button
             type="button"
             onClick={openNew}
-            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#008060] px-4 text-sm font-semibold text-white transition hover:bg-[#006e52]"
+            className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#0A0A0A] px-4 text-sm font-bold text-white transition hover:bg-black/85"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-4 w-4 text-[#FFC107]" />
             Add product
           </button>
         </div>
@@ -1116,24 +1320,6 @@ export function AdminCollectionsPanel({
   const [saving, setSaving] = useState(false);
   const [uploadingCatImg, setUploadingCatImg] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
-  const [confirmSyncCollections, setConfirmSyncCollections] = useState(false);
-  const [syncingCollections, setSyncingCollections] = useState(false);
-
-  const handleSyncCatalog = async () => {
-    setSyncingCollections(true);
-    try {
-      const res = await replaceCatalogWithShopifyImport();
-      setConfirmSyncCollections(false);
-      notify(
-        `Replaced catalog: ${res.importedCategories} collections & ${res.importedProducts} products synced (deleted ${res.deletedProducts} old products & ${res.deletedCategories} old collections).`,
-      );
-      await onChanged();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Sync failed', true);
-    } finally {
-      setSyncingCollections(false);
-    }
-  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1194,41 +1380,8 @@ export function AdminCollectionsPanel({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-slate-900">Categories / Collections</h2>
-          <p className="text-sm text-slate-500">Add, edit, upload images for, or sync all 8 collections &amp; 39 CSV products in one click.</p>
+          <p className="text-sm text-slate-500">Add, edit, reorder, and upload images for your storefront collections.</p>
         </div>
-        {confirmSyncCollections ? (
-          <div className="inline-flex flex-wrap items-center gap-2 rounded-xl border-2 border-[#FFC107] bg-[#0A0A0A] px-3 py-2 text-white shadow-md">
-            <span className="text-xs font-semibold text-zinc-100">
-              Delete ALL old items &amp; load 8 collections + 39 CSV products?
-            </span>
-            <button
-              type="button"
-              disabled={syncingCollections}
-              onClick={handleSyncCatalog}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#FFC107] px-3 text-xs font-black text-[#0A0A0A] hover:bg-[#ffca28] disabled:opacity-60"
-            >
-              {syncingCollections ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-              {syncingCollections ? 'Replacing...' : 'Yes, Replace Now'}
-            </button>
-            <button
-              type="button"
-              disabled={syncingCollections}
-              onClick={() => setConfirmSyncCollections(false)}
-              className="h-8 rounded-lg border border-white/25 bg-white/10 px-2.5 text-xs font-semibold text-white hover:bg-white/20"
-            >
-              Cancel
-            </button>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setConfirmSyncCollections(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#FFC107] px-4 text-sm font-black text-[#0A0A0A] shadow-sm transition hover:bg-[#ffca28]"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Load 8 Collections &amp; 39 CSV Products
-          </button>
-        )}
       </div>
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <form onSubmit={handleSave} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 lg:col-span-5">
@@ -1882,471 +2035,6 @@ export function AdminBundlesPanel({
 }
 
 /* ============================
-   STORE CUSTOMIZATION
-   ============================ */
-export function AdminCustomizationPanel({
-  settings,
-  banners,
-  products,
-  token,
-  onChanged,
-  notify,
-}: {
-  settings: StoreSettings;
-  banners: Banner[];
-  products: Product[];
-  token: string;
-  onChanged: () => Promise<void>;
-  notify: (msg: string, isError?: boolean) => void;
-}) {
-  const [form, setForm] = useState<StoreSettings>(settings);
-  const [saving, setSaving] = useState(false);
-  const [uploadingLogo, setUploadingLogo] = useState(false);
-  const [uploadingBanner, setUploadingBanner] = useState(false);
-  const [heroIds, setHeroIds] = useState<number[]>(() =>
-    [...products]
-      .filter((p) => p.showInHero)
-      .sort((a, b) => (a.heroSortOrder ?? 0) - (b.heroSortOrder ?? 0) || a.id - b.id)
-      .map((p) => p.id),
-  );
-  useEffect(() => {
-    setHeroIds(
-      [...products]
-        .filter((p) => p.showInHero)
-        .sort((a, b) => (a.heroSortOrder ?? 0) - (b.heroSortOrder ?? 0) || a.id - b.id)
-        .map((p) => p.id),
-    );
-  }, [products]);
-  const [heroPickId, setHeroPickId] = useState<string>('');
-  const [savingHero, setSavingHero] = useState(false);
-  const [banForm, setBanForm] = useState<any>({
-    id: null,
-    title: '',
-    subtitle: '',
-    imageUrl: '',
-    ctaLabel: 'Shop Now',
-    ctaLink: '#featured',
-    badgeText: 'FREE COD',
-    bgColor: '#f4b6c2',
-    isActive: true,
-    sortOrder: 0,
-  });
-
-  const saveSettings = async () => {
-    setSaving(true);
-    try {
-      await apiFetch('/api/admin/settings', { method: 'PUT', body: JSON.stringify(form) }, token);
-      notify('Store customization saved.');
-      await onChanged();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Save failed', true);
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const handleLogoUpload = async (file: File) => {
-    setUploadingLogo(true);
-    try {
-      const url = await uploadImageFile(file, token);
-      setForm((prev) => ({ ...prev, logoUrl: url }));
-      notify('Logo uploaded. Click Save Changes to publish.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Upload failed', true);
-    } finally {
-      setUploadingLogo(false);
-    }
-  };
-
-  const handleBannerUpload = async (file: File) => {
-    setUploadingBanner(true);
-    try {
-      const url = await uploadImageFile(file, token);
-      setBanForm((prev: any) => ({ ...prev, imageUrl: url }));
-      notify('Banner image uploaded.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Upload failed', true);
-    } finally {
-      setUploadingBanner(false);
-    }
-  };
-
-  const saveBanner = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      if (banForm.id) {
-        await apiFetch(`/api/admin/banners/${banForm.id}`, { method: 'PUT', body: JSON.stringify(banForm) }, token);
-        notify('Banner updated.');
-      } else {
-        await apiFetch('/api/admin/banners', { method: 'POST', body: JSON.stringify(banForm) }, token);
-        notify('Banner created.');
-      }
-      setBanForm({ id: null, title: '', subtitle: '', imageUrl: '', ctaLabel: 'Shop Now', ctaLink: '#featured', badgeText: 'FREE COD', bgColor: '#f4b6c2', isActive: true, sortOrder: 0 });
-      await onChanged();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Save failed', true);
-    }
-  };
-
-  const deleteBanner = async (id: number) => {
-    try {
-      await apiFetch(`/api/admin/banners/${id}`, { method: 'DELETE' }, token);
-      notify('Banner removed.');
-      await onChanged();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Delete failed', true);
-    }
-  };
-
-  const moveSection = (idx: number, dir: -1 | 1) => {
-    const sorted = [...form.sections].sort((a, b) => a.order - b.order);
-    const target = idx + dir;
-    if (target < 0 || target >= sorted.length) return;
-    const tmp = sorted[idx];
-    sorted[idx] = sorted[target];
-    sorted[target] = tmp;
-    setForm({ ...form, sections: sorted.map((s, i) => ({ ...s, order: i + 1 })) });
-  };
-
-  const saveHeroProducts = async () => {
-    setSavingHero(true);
-    try {
-      await apiFetch(
-        '/api/admin/hero-products',
-        { method: 'PUT', body: JSON.stringify({ productIds: heroIds }) },
-        token,
-      );
-      notify(`Hero banner updated (${heroIds.length} products).`);
-      await onChanged();
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not save hero banner', true);
-    } finally {
-      setSavingHero(false);
-    }
-  };
-
-  const addHeroProduct = () => {
-    const idNum = Number(heroPickId);
-    if (!idNum || heroIds.includes(idNum)) return;
-    setHeroIds([...heroIds, idNum]);
-    setHeroPickId('');
-  };
-
-  const moveHero = (idx: number, dir: -1 | 1) => {
-    const target = idx + dir;
-    if (target < 0 || target >= heroIds.length) return;
-    const next = [...heroIds];
-    const tmp = next[idx];
-    next[idx] = next[target];
-    next[target] = tmp;
-    setHeroIds(next);
-  };
-
-  const availableForHero = products.filter((p) => !heroIds.includes(p.id));
-  const productById = new Map(products.map((p) => [p.id, p]));
-
-  return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-xl font-bold text-slate-900">Store Customization</h2>
-          <p className="text-sm text-slate-500">Edit your top hero banner products, logo, announcement bar, homepage sections, footer, and banners live.</p>
-        </div>
-        <button
-          type="button"
-          onClick={saveSettings}
-          disabled={saving}
-          className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#008060] px-5 text-sm font-semibold text-white hover:bg-[#006e52]"
-        >
-          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
-          Save changes
-        </button>
-      </div>
-
-      {/* Top Hero Banner Products Manager */}
-      <div className="rounded-xl border-2 border-amber-300 bg-amber-50/40 p-5">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <h3 className="text-base font-bold text-slate-900">
-              Top Hero Banner Products ({heroIds.length} selected)
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-600">
-              ONLY products added here will appear in the top homepage banner slider. You can add 8, 10, or more products and reorder them freely.
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            {heroIds.length > 0 && (
-              <button
-                type="button"
-                onClick={() => setHeroIds([])}
-                className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Clear all
-              </button>
-            )}
-            <button
-              type="button"
-              disabled={savingHero}
-              onClick={saveHeroProducts}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#000000] px-4 text-xs font-bold text-[#FFC107] hover:bg-slate-800 disabled:opacity-50"
-            >
-              {savingHero ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
-              Save Hero Banner
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-4 flex flex-col gap-2 sm:flex-row">
-          <select
-            value={heroPickId}
-            onChange={(e) => setHeroPickId(e.target.value)}
-            className="h-10 flex-1 rounded-lg border border-slate-300 bg-white px-3 text-sm"
-          >
-            <option value="">Select a product to add to the top banner...</option>
-            {availableForHero.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.title} ({formatAEDFull(p.effectivePriceFils)}){p.status !== 'active' ? ` [${p.status}]` : ''}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={addHeroProduct}
-            disabled={!heroPickId}
-            className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#FFC107] px-4 text-xs font-extrabold text-[#000000] hover:bg-[#e5ad00] disabled:opacity-45"
-          >
-            <Plus className="h-4 w-4" />
-            Add to Hero
-          </button>
-        </div>
-
-        {heroIds.length === 0 ? (
-          <div className="mt-4 rounded-lg border border-dashed border-amber-300 bg-white p-5 text-center text-xs font-medium text-slate-500">
-            No products selected — the top hero banner will stay hidden on your storefront until you add products here and click Save Hero Banner.
-          </div>
-        ) : (
-          <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
-            {heroIds.map((pid, idx) => {
-              const p = productById.get(pid);
-              if (!p) return null;
-              return (
-                <div
-                  key={pid}
-                  className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2.5 shadow-xs"
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded bg-slate-900 text-[11px] font-bold text-[#FFC107]">
-                    {idx + 1}
-                  </span>
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-md bg-slate-100 p-1">
-                    {p.images[0]?.url ? (
-                      <img src={p.images[0].url} alt={p.title} className="h-full w-full object-contain" referrerPolicy="no-referrer" />
-                    ) : (
-                      <span className="text-[9px] font-bold text-slate-400">IMG</span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-bold text-slate-900">{p.title}</div>
-                    <div className="text-[11px] text-slate-500">
-                      {formatAEDFull(p.effectivePriceFils)}
-                      {p.status !== 'active' ? ` · ${p.status}` : ''}
-                    </div>
-                  </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => moveHero(idx, -1)}
-                      disabled={idx === 0}
-                      title="Move up"
-                      className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-30"
-                    >
-                      <ArrowUp className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => moveHero(idx, 1)}
-                      disabled={idx === heroIds.length - 1}
-                      title="Move down"
-                      className="rounded border border-slate-200 p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-30"
-                    >
-                      <ArrowDown className="h-3.5 w-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setHeroIds(heroIds.filter((x) => x !== pid))}
-                      title="Remove from banner"
-                      className="rounded border border-red-200 p-1 text-red-600 hover:bg-red-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {/* Branding & Announcement */}
-        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-sm">
-          <h3 className="font-bold text-slate-900">Brand &amp; Announcement Bar</h3>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Store Name</label>
-            <input value={form.storeName} onChange={(e) => setForm({ ...form, storeName: e.target.value })} className="h-10 w-full rounded-lg border border-slate-300 px-3" />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600">Website Title</label>
-            <input value={form.websiteTitle} onChange={(e) => setForm({ ...form, websiteTitle: e.target.value })} className="h-10 w-full rounded-lg border border-slate-300 px-3" />
-          </div>
-          <div className="space-y-2">
-            <label className="block text-xs font-semibold text-slate-600">Store Logo</label>
-            <ImageDropZone
-              compact
-              uploading={uploadingLogo}
-              onFiles={(files) => {
-                const f = Array.from(files)[0];
-                if (f) handleLogoUpload(f);
-              }}
-              label="Drag & drop store logo, or click to upload"
-            />
-            {form.logoUrl && (
-              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
-                <img src={form.logoUrl} alt="Logo preview" className="h-10 w-auto max-w-[120px] rounded object-contain" referrerPolicy="no-referrer" />
-                <button
-                  type="button"
-                  onClick={() => setForm({ ...form, logoUrl: '' })}
-                  className="text-xs font-semibold text-red-600 hover:underline"
-                >
-                  Remove logo
-                </button>
-              </div>
-            )}
-            <input value={form.logoUrl} onChange={(e) => setForm({ ...form, logoUrl: e.target.value })} placeholder="Or paste logo URL (optional)" className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs" />
-          </div>
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-700">
-            <input type="checkbox" checked={form.announcementEnabled} onChange={(e) => setForm({ ...form, announcementEnabled: e.target.checked })} />
-            Show top announcement bar
-          </label>
-          <input value={form.announcementText} onChange={(e) => setForm({ ...form, announcementText: e.target.value })} className="h-10 w-full rounded-lg border border-slate-300 px-3 text-xs" />
-          <label className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50/60 px-3 py-2.5 text-xs font-semibold text-slate-800">
-            <span>Show Grand Opening Gate Intro (plays once per visit)</span>
-            <input
-              type="checkbox"
-              checked={form.openingGateEnabled !== false}
-              onChange={(e) => setForm({ ...form, openingGateEnabled: e.target.checked })}
-            />
-          </label>
-        </div>
-
-        {/* Contact & Footer */}
-        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-sm">
-          <h3 className="font-bold text-slate-900">Contact &amp; Footer Content</h3>
-          <input value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} placeholder="Contact Email" className="h-10 w-full rounded-lg border border-slate-300 px-3" />
-          <input value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} placeholder="Contact Phone" className="h-10 w-full rounded-lg border border-slate-300 px-3" />
-          <input value={form.contactAddress} onChange={(e) => setForm({ ...form, contactAddress: e.target.value })} placeholder="UAE Address" className="h-10 w-full rounded-lg border border-slate-300 px-3" />
-          <textarea rows={2} value={form.footerAbout} onChange={(e) => setForm({ ...form, footerAbout: e.target.value })} placeholder="Footer description" className="w-full rounded-lg border border-slate-300 p-2.5 text-xs" />
-          <input value={form.footerCopyright} onChange={(e) => setForm({ ...form, footerCopyright: e.target.value })} placeholder="Copyright line" className="h-10 w-full rounded-lg border border-slate-300 px-3 text-xs" />
-        </div>
-      </div>
-
-      {/* Section Order */}
-      <div className="rounded-xl border border-slate-200 bg-white p-5">
-        <h3 className="mb-3 text-sm font-bold text-slate-900">Homepage Section Order &amp; Visibility</h3>
-        <div className="space-y-2">
-          {[...form.sections]
-            .sort((a, b) => a.order - b.order)
-            .map((sec, idx, arr) => (
-              <div key={sec.id} className="flex items-center justify-between rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm">
-                <label className="flex items-center gap-3 font-medium text-slate-800">
-                  <input
-                    type="checkbox"
-                    checked={sec.enabled}
-                    onChange={(e) => {
-                      const next = form.sections.map((s) => (s.id === sec.id ? { ...s, enabled: e.target.checked } : s));
-                      setForm({ ...form, sections: next });
-                    }}
-                  />
-                  <span>{sec.label}</span>
-                </label>
-                <div className="flex items-center gap-1">
-                  <button type="button" disabled={idx === 0} onClick={() => moveSection(idx, -1)} className="rounded p-1 hover:bg-slate-200 disabled:opacity-30">
-                    <ArrowUp className="h-4 w-4" />
-                  </button>
-                  <button type="button" disabled={idx === arr.length - 1} onClick={() => moveSection(idx, 1)} className="rounded p-1 hover:bg-slate-200 disabled:opacity-30">
-                    <ArrowDown className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
-        </div>
-      </div>
-
-      {/* Banners Manager */}
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <form onSubmit={saveBanner} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-sm lg:col-span-5">
-          <h3 className="font-bold text-slate-900">{banForm.id ? 'Edit banner' : 'Add homepage banner'}</h3>
-          <input required value={banForm.title} onChange={(e) => setBanForm({ ...banForm, title: e.target.value })} placeholder="Banner heading" className="h-10 w-full rounded-lg border border-slate-300 px-3" />
-          <textarea rows={2} value={banForm.subtitle} onChange={(e) => setBanForm({ ...banForm, subtitle: e.target.value })} placeholder="Banner description" className="w-full rounded-lg border border-slate-300 p-2.5 text-xs" />
-          <div className="space-y-2">
-            <ImageDropZone
-              compact
-              uploading={uploadingBanner}
-              onFiles={(files) => {
-                const f = Array.from(files)[0];
-                if (f) handleBannerUpload(f);
-              }}
-              label="Drag & drop banner image, or click to upload"
-            />
-            {banForm.imageUrl && (
-              <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 p-2">
-                <img src={banForm.imageUrl} alt="Banner preview" className="h-12 w-16 rounded object-contain" referrerPolicy="no-referrer" />
-                <button
-                  type="button"
-                  onClick={() => setBanForm({ ...banForm, imageUrl: '' })}
-                  className="text-xs font-semibold text-red-600 hover:underline"
-                >
-                  Remove image
-                </button>
-              </div>
-            )}
-            <input value={banForm.imageUrl} onChange={(e) => setBanForm({ ...banForm, imageUrl: e.target.value })} placeholder="Or paste image URL (optional)" className="h-9 w-full rounded-lg border border-slate-300 px-3 text-xs" />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <input value={banForm.ctaLabel} onChange={(e) => setBanForm({ ...banForm, ctaLabel: e.target.value })} placeholder="Button label" className="h-9 rounded-lg border border-slate-300 px-2.5 text-xs" />
-            <input value={banForm.ctaLink} onChange={(e) => setBanForm({ ...banForm, ctaLink: e.target.value })} placeholder="#featured" className="h-9 rounded-lg border border-slate-300 px-2.5 text-xs" />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <input value={banForm.badgeText} onChange={(e) => setBanForm({ ...banForm, badgeText: e.target.value })} placeholder="Badge text" className="h-9 rounded-lg border border-slate-300 px-2.5 text-xs" />
-            <input type="color" value={banForm.bgColor} onChange={(e) => setBanForm({ ...banForm, bgColor: e.target.value })} className="h-9 w-full rounded-lg border border-slate-300 p-0.5" />
-          </div>
-          <button type="submit" className="h-10 w-full rounded-lg bg-[#008060] font-semibold text-white hover:bg-[#006e52]">
-            {banForm.id ? 'Update banner' : 'Add banner'}
-          </button>
-        </form>
-
-        <div className="space-y-3 lg:col-span-7">
-          {banners.map((b) => (
-            <div key={b.id} className="flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-3.5">
-              <div className="flex h-16 w-24 shrink-0 items-center justify-center rounded-lg p-1" style={{ backgroundColor: b.bgColor }}>
-                {b.imageUrl && <img src={b.imageUrl} alt={b.title} className="h-full w-full object-contain" referrerPolicy="no-referrer" />}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate font-semibold text-slate-900">{b.title}</div>
-                <div className="truncate text-xs text-slate-500">{b.subtitle}</div>
-              </div>
-              <div className="flex gap-1">
-                <button type="button" onClick={() => setBanForm(b)} className="rounded p-1.5 hover:bg-slate-100"><Edit3 className="h-4 w-4" /></button>
-                <button type="button" onClick={() => deleteBanner(b.id)} className="rounded p-1.5 hover:bg-red-50"><Trash2 className="h-4 w-4 text-red-600" /></button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/* ============================
    WHATSAPP & GENERAL SETTINGS
    ============================ */
 export function AdminSettingsPanel({
@@ -2364,8 +2052,6 @@ export function AdminSettingsPanel({
 }) {
   const [form, setForm] = useState<StoreSettings>(settings);
   const [shippingAed, setShippingAed] = useState((settings.shippingFeeFils / 100).toFixed(2));
-  const [curPw, setCurPw] = useState('');
-  const [newPw, setNewPw] = useState('');
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -2384,18 +2070,6 @@ export function AdminSettingsPanel({
       await onChanged();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Save failed', true);
-    }
-  };
-
-  const changePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    try {
-      await apiFetch('/api/admin/change-password', { method: 'POST', body: JSON.stringify({ currentPassword: curPw, newPassword: newPw }) }, token);
-      setCurPw('');
-      setNewPw('');
-      notify('Admin password updated securely.');
-    } catch (err) {
-      notify(err instanceof Error ? err.message : 'Could not change password', true);
     }
   };
 
@@ -2549,30 +2223,15 @@ export function AdminSettingsPanel({
         </button>
       </form>
 
-      <form onSubmit={changePassword} className="space-y-4 rounded-xl border border-slate-200 bg-white p-6 text-sm">
-        <h2 className="text-lg font-bold text-slate-900">Admin Password</h2>
-        <p className="text-xs text-slate-500">Passwords are hashed with scrypt on the server. Note: if ADMIN_PASSWORD env var is set in Secrets, it overrides the database password.</p>
-        <input
-          type="password"
-          required
-          value={curPw}
-          onChange={(e) => setCurPw(e.target.value)}
-          placeholder="Current password"
-          className="h-10 w-full rounded-lg border border-slate-300 px-3"
-        />
-        <input
-          type="password"
-          required
-          minLength={8}
-          value={newPw}
-          onChange={(e) => setNewPw(e.target.value)}
-          placeholder="New password (min 8 characters)"
-          className="h-10 w-full rounded-lg border border-slate-300 px-3"
-        />
-        <button type="submit" className="h-10 w-full rounded-lg bg-slate-900 font-semibold text-white hover:bg-slate-800">
-          Update password
-        </button>
-      </form>
+      <div className="h-fit space-y-3 rounded-xl border border-slate-200 bg-white p-6 text-sm">
+        <h2 className="text-lg font-bold text-slate-900">Admin Account Security</h2>
+        <p className="text-xs leading-relaxed text-slate-600">
+          Your admin dashboard is protected via verified <strong>Google Sign-In</strong> (not a separate store password). To change your password or enable 2-Step Verification, update your authorized Google Account security settings.
+        </p>
+        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-800">
+          Support Email: Martdubaishop@gmail.com
+        </div>
+      </div>
     </div>
   );
 }

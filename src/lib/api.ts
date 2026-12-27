@@ -108,33 +108,64 @@ export function buildWhatsAppUrl(phone: string, message: string): string {
   return `https://wa.me/${digits}?text=${msg}`;
 }
 
-export async function fileToDataUrl(file: File): Promise<string> {
+export interface ImageUploadOptions {
+  maxSide?: number;
+  maxChars?: number;
+  quality?: number;
+}
+
+export async function fileToDataUrl(file: File, options: ImageUploadOptions = {}): Promise<string> {
+  const maxSide = options.maxSide ?? 640;
+  const maxChars = options.maxChars ?? 180_000;
+  const baseQuality = options.quality ?? 0.78;
+
   return new Promise((resolve, reject) => {
-    if (file.size > 5 * 1024 * 1024) {
-      return reject(new Error('Image must be 5 MB or smaller.'));
+    if (file.size > 8 * 1024 * 1024) {
+      return reject(new Error('Image must be 8 MB or smaller.'));
     }
     const reader = new FileReader();
     reader.onload = () => {
       const rawUrl = String(reader.result || '');
-      // Compress large images down to a compact WebP/JPEG so they fit comfortably in Firestore (< 140 KB)
-      if (rawUrl.length <= 140_000) {
+      if (rawUrl.length <= Math.min(140_000, maxChars)) {
         resolve(rawUrl);
         return;
       }
       const img = new Image();
       img.onload = () => {
-        const maxSide = 640;
-        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
-        const canvas = document.createElement('canvas');
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(rawUrl);
+        const sides = [maxSide, 1120, 960, 800, 640, 520].filter(
+          (v, idx, arr) => v <= maxSide && arr.indexOf(v) === idx,
+        );
+        const qualities = [baseQuality, 0.68, 0.56, 0.45, 0.36];
+        let best = rawUrl;
+
+        for (const side of sides) {
+          const scale = Math.min(1, side / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          const ctx = canvas.getContext('2d');
+          if (!ctx) break;
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+          for (const q of qualities) {
+            const candidate = canvas.toDataURL('image/webp', q);
+            best = candidate;
+            if (candidate.length <= maxChars) {
+              resolve(candidate);
+              return;
+            }
+          }
+        }
+
+        if (best.length > maxChars) {
+          reject(
+            new Error(
+              'This image is too detailed to upload directly. Please use a smaller JPG/WebP image or paste an HTTPS image URL.',
+            ),
+          );
           return;
         }
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL('image/webp', 0.72));
+        resolve(best);
       };
       img.onerror = () => resolve(rawUrl);
       img.src = rawUrl;
@@ -144,8 +175,12 @@ export async function fileToDataUrl(file: File): Promise<string> {
   });
 }
 
-export async function uploadImageFile(file: File, token: string): Promise<string> {
-  const dataUrl = await fileToDataUrl(file);
+export async function uploadImageFile(
+  file: File,
+  token: string,
+  options?: ImageUploadOptions,
+): Promise<string> {
+  const dataUrl = await fileToDataUrl(file, options);
   const res = await apiFetch<{ url: string }>(
     '/api/admin/upload',
     { method: 'POST', body: JSON.stringify({ dataUrl }) },

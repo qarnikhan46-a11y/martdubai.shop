@@ -192,6 +192,20 @@ export interface CollectionCardConfig {
   badgeNumber: number;
 }
 
+export interface SalesPopupItem {
+  productId: number;
+  timeLabel: string;
+  badgeText: string;
+  location?: string;
+}
+
+export interface SalesPopupConfig {
+  enabled: boolean;
+  intervalSeconds: number; // minimum 9 seconds between cards
+  durationSeconds: number; // how long each card stays visible
+  items: SalesPopupItem[];
+}
+
 export interface HomepageContentConfig {
   whyBadge: string;
   whySubtitle: string;
@@ -217,6 +231,7 @@ export interface HomepageContentConfig {
   newsletterPlaceholder: string;
   newsletterButtonLabel: string;
   collectionCards: CollectionCardConfig[];
+  salesPopup?: SalesPopupConfig;
 }
 
 export interface SocialLinksConfig {
@@ -308,6 +323,36 @@ export interface NewsletterSubscriber {
   id: string;
   email: string;
   createdAt: string;
+}
+
+export type AbandonedCheckoutStatus = 'abandoned' | 'contacted' | 'recovered';
+
+export interface AbandonedCheckoutItem {
+  productId: number;
+  productTitle: string;
+  productImage: string;
+  variantName: string | null;
+  bundleLabel: string | null;
+  packs: number;
+  lineTotalFils: number;
+}
+
+export interface AbandonedCheckout {
+  checkoutId: string;
+  sessionId: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  emirate: string;
+  address: string;
+  couponCode: string;
+  subtotalFils: number;
+  itemCount: number;
+  items: AbandonedCheckoutItem[];
+  status: AbandonedCheckoutStatus;
+  recoveredOrderNumber: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface DiscountCode {

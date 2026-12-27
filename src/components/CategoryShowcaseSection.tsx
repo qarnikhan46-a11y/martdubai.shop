@@ -45,27 +45,26 @@ function ScrollableCategoryRow({
   onViewCategory,
 }: ScrollableCategoryRowProps) {
   const { ref, isDragging, scrollByAmount, dragHandlers } = useDragScroll<HTMLDivElement>();
-  const useTwoRows = items.length >= 4;
 
   return (
     <section className="mx-auto w-full max-w-[1320px] px-4 sm:px-6">
-      {/* Bracketed Gold Editorial Serif Heading with subtle red accent dot */}
+      {/* Bracketed Theme Editorial Serif Heading with Sale accent dot */}
       <div className="mb-7 flex justify-center sm:mb-9">
         <div className="relative inline-flex items-center px-5 py-2.5 sm:px-7 sm:py-3">
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-0 left-0 top-0 w-24 border-b-2 border-l-2 border-[#FFC107] sm:w-36"
+            className="pointer-events-none absolute bottom-0 left-0 top-0 w-24 border-b-2 border-l-2 border-[var(--accent-bright)] sm:w-36"
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-1.5 right-0 top-0 border-r-2 border-[#FFC107]"
+            className="pointer-events-none absolute bottom-1.5 right-0 top-0 border-r-2 border-[var(--accent-bright)]"
           />
           <span
             aria-hidden="true"
-            className="mr-2.5 inline-block h-2 w-2 shrink-0 rounded-full bg-[#DC2626] sm:h-2.5 sm:w-2.5"
+            className="mr-2.5 inline-block h-2 w-2 shrink-0 rounded-full bg-[var(--sale)] sm:h-2.5 sm:w-2.5"
           />
           <h2
-            className="font-editorial text-center text-2xl font-bold leading-tight text-[#0A0A0A] sm:text-4xl lg:text-[2.5rem]"
+            className="font-editorial text-center text-2xl font-bold leading-tight text-[var(--ink)] sm:text-4xl lg:text-[2.5rem]"
             style={{ textWrap: 'balance' }}
           >
             Trending in {category.name}
@@ -73,13 +72,13 @@ function ScrollableCategoryRow({
         </div>
       </div>
 
-      {/* 2-Row Horizontal Scrollable Grid (Touch Swipe + Mouse Drag + Desktop Arrows) */}
+      {/* Single-Row Horizontal Scrollable Strip (Touch Swipe + Mouse Drag + Desktop Arrows) */}
       <div className="relative">
         <button
           type="button"
           onClick={() => scrollByAmount(-560)}
           aria-label={`Scroll ${category.name} left`}
-          className="absolute -left-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-white text-[#0A0A0A] shadow-md transition hover:scale-105 hover:bg-[#FFC107] sm:flex"
+          className="absolute -left-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex"
         >
           <ChevronLeft className="h-5 w-5" />
         </button>
@@ -87,9 +86,7 @@ function ScrollableCategoryRow({
         <div
           ref={ref}
           {...dragHandlers}
-          className={`no-scrollbar grid select-none grid-flow-col gap-3.5 overflow-x-auto pb-3 pt-1 sm:gap-5 ${
-            useTwoRows ? 'grid-rows-2' : 'grid-rows-1'
-          } auto-cols-[44vw] sm:auto-cols-[245px] lg:auto-cols-[270px] ${
+          className={`no-scrollbar grid select-none grid-flow-col grid-rows-1 gap-3.5 overflow-x-auto pb-3 pt-1 sm:gap-5 auto-cols-[62vw] sm:auto-cols-[245px] lg:auto-cols-[270px] ${
             isDragging ? 'cursor-grabbing' : 'cursor-grab'
           }`}
           style={{ WebkitOverflowScrolling: 'touch' }}
@@ -115,18 +112,18 @@ function ScrollableCategoryRow({
           type="button"
           onClick={() => scrollByAmount(560)}
           aria-label={`Scroll ${category.name} right`}
-          className="absolute -right-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-white text-[#0A0A0A] shadow-md transition hover:scale-105 hover:bg-[#FFC107] sm:flex"
+          className="absolute -right-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex"
         >
           <ChevronRight className="h-5 w-5" />
         </button>
       </div>
 
-      {/* Gold-Outlined View All Products Pill */}
+      {/* Theme-Outlined View All Products Pill */}
       <div className="mt-7 flex justify-center sm:mt-9">
         <button
           type="button"
           onClick={() => onViewCategory(category.slug)}
-          className="inline-flex items-center gap-2 rounded-full border border-[#FFC107] bg-white px-7 py-2.5 text-xs font-bold text-[#0A0A0A] shadow-xs transition hover:-translate-y-0.5 hover:bg-[#FFC107] sm:text-sm"
+          className="inline-flex items-center gap-2 rounded-full border border-[var(--accent-bright)] bg-[var(--card-bg)] px-7 py-2.5 text-xs font-bold text-[var(--ink)] shadow-xs transition hover:-translate-y-0.5 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:text-sm"
         >
           <span>View all products</span>
           <ArrowRight className="h-4 w-4" />

@@ -2,18 +2,16 @@ import { useEffect, useState } from 'react';
 import {
   Check,
   ExternalLink,
-  LayoutTemplate,
   Loader2,
-  Moon,
+  Palette,
   RotateCcw,
-  Sparkles,
-  Sun,
 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import {
   DEFAULT_THEME_ID,
   getThemeById,
   STORE_THEMES,
+  syncThemeFavicon,
   THEME_CACHE_KEY,
   type StoreThemeDefinition,
   type StoreThemeId,
@@ -21,120 +19,99 @@ import {
 import type { StoreSettings } from '../shared/types';
 
 function ThemeMiniPreview({ theme }: { theme: StoreThemeDefinition }) {
-  const { swatches, heroLayout, gridDensity, mode } = theme;
-  const colsCount =
-    gridDensity === 'compact' ? 5 : gridDensity === 'spacious' || gridDensity === 'showcase' ? 3 : 4;
-  const isCentered = heroLayout === 'centered';
-  const isReversed = heroLayout === 'split-left';
-  const isEditorial = heroLayout === 'editorial';
-
+  const { swatches } = theme;
   return (
     <div
-      className="relative overflow-hidden rounded-xl border p-2.5 transition-all duration-300"
-      style={{
-        backgroundColor: swatches.bg,
-        borderColor: mode === 'dark' ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.08)',
-      }}
+      className="overflow-hidden rounded-xl border border-black/10 p-2.5 shadow-xs"
+      style={{ backgroundColor: swatches.bg }}
     >
-      {/* Mini header bar */}
+      {/* Top Announcement Bar */}
       <div
-        className="mb-2 flex items-center justify-between rounded-md px-2 py-1"
-        style={{
-          backgroundColor: mode === 'dark' ? 'rgba(15,23,42,0.85)' : 'rgba(255,255,255,0.92)',
-          border: `1px solid ${mode === 'dark' ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.06)'}`,
-        }}
+        className="mb-1.5 flex items-center justify-between rounded px-2 py-1"
+        style={{ backgroundColor: swatches.header }}
       >
-        <div className="flex items-center gap-1">
-          <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: swatches.accent }} />
-          <span
-            className="h-1.5 w-10 rounded-full"
-            style={{ backgroundColor: mode === 'dark' ? '#e2e8f0' : '#0f172a', opacity: 0.85 }}
-          />
+        <span className="h-1 w-14 rounded-full bg-white/80" />
+        <span
+          className="h-1.5 w-6 rounded-full"
+          style={{ backgroundColor: swatches.accent }}
+        />
+      </div>
+
+      {/* Navigation Header */}
+      <div
+        className="mb-2 flex items-center justify-between rounded-md border border-black/8 px-2 py-1.5"
+        style={{ backgroundColor: swatches.card }}
+      >
+        <div className="flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded" style={{ backgroundColor: swatches.header }} />
+          <span className="h-1.5 w-12 rounded-full" style={{ backgroundColor: swatches.text }} />
         </div>
         <div className="flex items-center gap-1">
-          <span
-            className="h-1.5 w-4 rounded-full"
-            style={{ backgroundColor: mode === 'dark' ? '#94a3b8' : '#64748b', opacity: 0.5 }}
-          />
-          <span className="h-2.5 w-5 rounded-sm" style={{ backgroundColor: swatches.accent }} />
+          <span className="h-2 w-6 rounded-full" style={{ backgroundColor: swatches.accent }} />
+          <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: swatches.sale }} />
         </div>
       </div>
 
-      {/* Mini 3D Hero Stage matching the theme's actual heroLayout */}
+      {/* Hero Preview */}
       <div
-        className={`relative mb-2 overflow-hidden rounded-lg p-2.5 ${
-          isCentered ? 'flex flex-col items-center gap-1.5 text-center' : 'flex items-center justify-between gap-2'
-        } ${isReversed ? 'flex-row-reverse' : ''}`}
+        className="mb-2 flex items-center justify-between gap-2 rounded-lg border border-black/6 p-2.5"
         style={{
-          background: `radial-gradient(circle at 80% 25%, ${swatches.glow}44 0%, transparent 60%), linear-gradient(135deg, ${swatches.stage} 0%, ${swatches.accent} 145%)`,
-          minHeight: isCentered ? 68 : 62,
+          background: `linear-gradient(120deg, ${swatches.card} 42%, ${swatches.secondary}66 100%)`,
         }}
       >
-        <div className={`min-w-0 ${isCentered ? 'flex flex-col items-center' : 'flex-1'}`}>
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <div className="flex items-center gap-1">
+            <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: swatches.sale }} />
+            <span className="h-1 w-10 rounded-full" style={{ backgroundColor: swatches.accent }} />
+          </div>
+          <span className="block h-2.5 w-24 rounded-full" style={{ backgroundColor: swatches.text }} />
+          <span className="block h-1.5 w-16 rounded-full opacity-30" style={{ backgroundColor: swatches.text }} />
           <span
-            className="mb-1 block h-1 w-9 rounded-full"
-            style={{ backgroundColor: swatches.glow, opacity: 0.9 }}
-          />
-          <span className="mb-1 block h-2 w-20 rounded-full bg-white/95" />
-          <span className="mb-1.5 block h-1.5 w-14 rounded-full bg-white/55" />
-          <span
-            className="inline-block h-3 w-12 rounded shadow-sm"
-            style={{
-              backgroundColor: swatches.accent,
-              boxShadow: `0 2px 0 rgba(0,0,0,0.35), 0 4px 10px ${swatches.glow}44`,
-            }}
+            className="inline-block h-3.5 w-14 rounded-full"
+            style={{ backgroundColor: swatches.accent }}
           />
         </div>
         <div
-          className="relative flex shrink-0 items-center justify-center rounded-lg border border-white/25"
+          className="h-12 w-12 shrink-0 rounded-lg border border-black/8"
           style={{
-            width: isEditorial ? 46 : isCentered ? 30 : 38,
-            height: isEditorial ? 38 : isCentered ? 26 : 38,
-            background: `linear-gradient(145deg, rgba(255,255,255,0.22), rgba(255,255,255,0.05))`,
-            boxShadow: `0 6px 14px rgba(0,0,0,0.4), 0 0 14px ${swatches.glow}44`,
+            background: `linear-gradient(135deg, ${swatches.header} 0%, ${swatches.accent} 60%, ${swatches.secondary} 100%)`,
           }}
-        >
-          <span
-            className="h-4 w-4 rounded-md"
-            style={{ backgroundColor: swatches.glow, opacity: 0.85 }}
-          />
-        </div>
+        />
       </div>
 
-      {/* Mini Product Grid matching the theme's actual gridDensity */}
-      <div
-        className="grid gap-1.5"
-        style={{ gridTemplateColumns: `repeat(${colsCount}, minmax(0, 1fr))` }}
-      >
-        {Array.from({ length: colsCount }).map((_, idx) => (
+      {/* Product Grid Row */}
+      <div className="mb-2 grid grid-cols-3 gap-1.5">
+        {[0, 1, 2].map((idx) => (
           <div
             key={idx}
-            className="rounded-md p-1"
-            style={{
-              backgroundColor: swatches.card,
-              border: `1px solid ${mode === 'dark' ? 'rgba(255,255,255,0.1)' : 'rgba(15,23,42,0.08)'}`,
-              boxShadow:
-                mode === 'dark'
-                  ? '0 4px 10px rgba(0,0,0,0.35)'
-                  : '0 3px 8px -3px rgba(15,23,42,0.12)',
-            }}
+            className="rounded-md border border-black/8 p-1.5"
+            style={{ backgroundColor: swatches.card }}
           >
-            <div
-              className="mb-1 h-4 w-full rounded-sm"
-              style={{
-                backgroundColor: mode === 'dark' ? '#1e293b' : '#f1f5f9',
-              }}
-            />
-            <div
-              className="mb-1 h-1 w-3/4 rounded-full"
-              style={{ backgroundColor: mode === 'dark' ? '#cbd5e1' : '#334155', opacity: 0.75 }}
-            />
-            <div
-              className="h-1.5 w-full rounded-sm"
-              style={{ backgroundColor: swatches.accent, opacity: 0.9 }}
+            <div className="relative mb-1.5 h-6 w-full rounded bg-black/5">
+              <span
+                className="absolute left-1 top-1 h-1.5 w-4 rounded-sm"
+                style={{ backgroundColor: swatches.sale }}
+              />
+            </div>
+            <span className="mb-1 block h-1 w-4/5 rounded-full opacity-60" style={{ backgroundColor: swatches.text }} />
+            <span
+              className="block h-2 w-full rounded-full"
+              style={{ backgroundColor: swatches.accent }}
             />
           </div>
         ))}
+      </div>
+
+      {/* Footer */}
+      <div
+        className="flex items-center justify-between rounded px-2 py-1.5"
+        style={{ backgroundColor: swatches.footer }}
+      >
+        <span className="h-1 w-10 rounded-full bg-white/55" />
+        <div className="flex items-center gap-1">
+          <span className="h-1 w-4 rounded-full" style={{ backgroundColor: swatches.secondary }} />
+          <span className="h-1 w-6 rounded-full" style={{ backgroundColor: swatches.accent }} />
+        </div>
       </div>
     </div>
   );
@@ -155,19 +132,16 @@ export function AdminThemesPanel({
 }) {
   const savedTheme = getThemeById(settings.activeThemeId);
   const [selectedId, setSelectedId] = useState<StoreThemeId>(savedTheme.id);
-  const [filterMode, setFilterMode] = useState<'all' | 'light' | 'dark'>('all');
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    setSelectedId(getThemeById(settings.activeThemeId).id);
+    const t = getThemeById(settings.activeThemeId);
+    setSelectedId(t.id);
+    syncThemeFavicon(t.id);
   }, [settings.activeThemeId]);
 
   const selectedTheme = getThemeById(selectedId);
   const isDirty = selectedTheme.id !== savedTheme.id;
-
-  const filtered = STORE_THEMES.filter((t) =>
-    filterMode === 'all' ? true : t.mode === filterMode,
-  );
 
   const applyTheme = async (themeId: StoreThemeId, openStoreAfter = false) => {
     setSaving(true);
@@ -178,13 +152,14 @@ export function AdminThemesPanel({
       };
       await apiFetch('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) }, token);
       document.documentElement.dataset.theme = themeId;
+      syncThemeFavicon(themeId);
       try {
         localStorage.setItem(THEME_CACHE_KEY, themeId);
       } catch {
         // Ignore storage errors
       }
       const next = getThemeById(themeId);
-      notify(`"${next.name}" design live storefront par apply ho gaya!`);
+      notify(`"${next.name}" theme is now live across the whole website.`);
       await onChanged();
       if (openStoreAfter) {
         onPreviewStore();
@@ -198,21 +173,22 @@ export function AdminThemesPanel({
 
   return (
     <div className="space-y-6">
-      {/* Studio Header Card */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+      {/* Header */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-[#1D4ED8]">
-              <Sparkles className="h-3.5 w-3.5" />
-              3D Design Studio · {STORE_THEMES.length} Live Themes
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF8DC] px-3 py-1 text-[11px] font-black text-[#0A0A0A] ring-1 ring-[#FFC107]">
+              <Palette className="h-3.5 w-3.5 text-[#B88400]" />
+              {STORE_THEMES.length} Full-Site Color Themes
             </div>
             <h2 className="mt-2 text-xl font-extrabold text-slate-900 sm:text-2xl">
-              Storefront 3D Themes &amp; Layouts
+              Website Color Themes
             </h2>
-            <p className="mt-1 max-w-2xl text-xs text-slate-500 sm:text-sm">
-              Koi bhi 3D design select karein aur <strong>Save &amp; Apply</strong> dabayein—poori
-              website ke colors, 3D card depth, hero banner layout, aur product grid density foran
-              change ho jayegi.
+            <p className="mt-1 max-w-2xl text-xs text-slate-600 sm:text-sm">
+              Includes your default theme plus all <strong>6 exact color themes</strong> from your
+              palette guide. Click any theme and press <strong>Save &amp; Apply</strong> to recolor
+              the announcement bar, header, hero, product cards, buttons, badges, checkout &amp;
+              footer.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -220,7 +196,7 @@ export function AdminThemesPanel({
               type="button"
               onClick={() => applyTheme(DEFAULT_THEME_ID)}
               disabled={saving || savedTheme.id === DEFAULT_THEME_ID}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-45"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-45"
             >
               <RotateCcw className="h-3.5 w-3.5" />
               Default
@@ -229,16 +205,20 @@ export function AdminThemesPanel({
               type="button"
               onClick={() => applyTheme(selectedTheme.id, false)}
               disabled={saving || !isDirty}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-4 text-xs font-bold text-white shadow-sm hover:bg-[#1E40AF] disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#0A0A0A] px-4 text-xs font-bold text-white shadow-xs hover:bg-black/85 disabled:opacity-50"
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Check className="h-3.5 w-3.5 text-[#FFC107]" />
+              )}
               {isDirty ? `Save & Apply "${selectedTheme.name}"` : 'Already Live'}
             </button>
             <button
               type="button"
               onClick={() => (isDirty ? applyTheme(selectedTheme.id, true) : onPreviewStore())}
               disabled={saving}
-              className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3.5 text-xs font-bold text-[#1D4ED8] hover:bg-blue-100 disabled:opacity-50"
+              className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#FFC107] px-3.5 text-xs font-black text-[#0A0A0A] hover:bg-[#ffca28] disabled:opacity-50"
             >
               <ExternalLink className="h-3.5 w-3.5" />
               {isDirty ? 'Apply & View Site' : 'View Live Site'}
@@ -246,50 +226,33 @@ export function AdminThemesPanel({
           </div>
         </div>
 
-        {/* Currently active summary strip */}
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-slate-500">Live Design:</span>
-            <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-900">
-              <span
-                className="h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: savedTheme.swatches.accent }}
-              />
-              {savedTheme.name}
-            </span>
-            <span className="text-slate-300">·</span>
-            <span className="text-slate-600">{savedTheme.heroLayoutLabel}</span>
-            <span className="text-slate-300">·</span>
-            <span className="text-slate-600">{savedTheme.gridLayoutLabel}</span>
-          </div>
-
-          <div className="flex items-center gap-1">
-            {(['all', 'light', 'dark'] as const).map((m) => (
-              <button
-                key={m}
-                type="button"
-                onClick={() => setFilterMode(m)}
-                className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
-                  filterMode === m
-                    ? 'bg-slate-900 text-white'
-                    : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-100'
-                }`}
-              >
-                {m === 'light' && <Sun className="h-3 w-3" />}
-                {m === 'dark' && <Moon className="h-3 w-3" />}
-                {m === 'all' ? `All (${STORE_THEMES.length})` : m === 'light' ? 'Light 3D' : 'Dark 3D'}
-              </button>
-            ))}
-          </div>
+        <div className="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs">
+          <span className="font-semibold text-slate-500">Currently Live:</span>
+          <span className="inline-flex items-center gap-1.5 font-extrabold text-slate-900">
+            <span
+              className="h-2.5 w-2.5 rounded-full border border-black/15"
+              style={{ backgroundColor: savedTheme.swatches.accent }}
+            />
+            {savedTheme.name}
+          </span>
+          <span className="text-slate-300">·</span>
+          <span className="text-slate-600">{savedTheme.tagline}</span>
         </div>
       </div>
 
-      {/* 10 Theme Cards Grid */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-2">
-        {filtered.map((theme, idx) => {
+      {/* All 7 Theme Cards (Default + 6 PDF Palettes) */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {STORE_THEMES.map((theme) => {
           const isSelected = theme.id === selectedTheme.id;
           const isLive = theme.id === savedTheme.id;
-
+          const swatchList = [
+            { label: 'Header', hex: theme.swatches.header },
+            { label: 'Footer', hex: theme.swatches.footer },
+            { label: 'Accent', hex: theme.swatches.accent },
+            { label: 'Secondary', hex: theme.swatches.secondary },
+            { label: 'Background', hex: theme.swatches.bg },
+            { label: 'Sale', hex: theme.swatches.sale },
+          ];
           return (
             <div
               key={theme.id}
@@ -302,33 +265,26 @@ export function AdminThemesPanel({
                   setSelectedId(theme.id);
                 }
               }}
-              className={`group flex cursor-pointer flex-col rounded-2xl border-2 bg-white p-4 text-left transition ${
+              className={`flex cursor-pointer flex-col rounded-2xl border-2 bg-white p-4 text-left transition ${
                 isSelected
-                  ? 'border-[#1D4ED8] shadow-md ring-4 ring-blue-50'
-                  : 'border-slate-200 hover:border-slate-300 hover:shadow-sm'
+                  ? 'border-[#0A0A0A] shadow-md ring-4 ring-[#FFC107]/25'
+                  : 'border-slate-200 hover:border-slate-300 hover:shadow-xs'
               }`}
             >
-              {/* Live Mini 3D Preview */}
               <ThemeMiniPreview theme={theme} />
 
-              {/* Theme Meta */}
-              <div className="mt-3.5 flex items-start justify-between gap-3">
+              <div className="mt-3.5 flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[10px] font-bold text-slate-400">
-                      {String(idx + 1).padStart(2, '0')}
-                    </span>
-                    <h3 className="text-sm font-extrabold text-slate-900 sm:text-base">
-                      {theme.name}
-                    </h3>
+                    <h3 className="text-base font-extrabold text-slate-900">{theme.name}</h3>
                     {isLive && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
                         <Check className="h-3 w-3" />
                         Live
                       </span>
                     )}
                     {isSelected && !isLive && (
-                      <span className="rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-[#1D4ED8]">
+                      <span className="rounded-full bg-[#FFF8DC] px-2 py-0.5 text-[10px] font-bold text-[#0A0A0A] ring-1 ring-[#FFC107]">
                         Selected
                       </span>
                     )}
@@ -338,50 +294,64 @@ export function AdminThemesPanel({
                     {theme.description}
                   </p>
                 </div>
-
-                <span
-                  className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-bold ${
-                    theme.mode === 'dark'
-                      ? 'bg-slate-900 text-slate-100'
-                      : 'bg-slate-100 text-slate-700'
-                  }`}
-                >
-                  {theme.mode === 'dark' ? <Moon className="h-3 w-3" /> : <Sun className="h-3 w-3" />}
-                  {theme.mode === 'dark' ? 'Dark' : 'Light'}
-                </span>
               </div>
 
-              {/* Specs & Swatches */}
+              {/* Exact HEX swatch chips */}
               <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
-                <div className="flex flex-wrap items-center gap-1.5 text-[10px] font-bold text-slate-600">
-                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1">
-                    <Sparkles className="h-3 w-3 text-[#1D4ED8]" />
-                    {theme.surfaceStyle}
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2 py-1">
-                    <LayoutTemplate className="h-3 w-3 text-slate-500" />
-                    {theme.heroLayoutLabel}
-                  </span>
-                  <span className="rounded-md bg-slate-100 px-2 py-1">
-                    {theme.gridLayoutLabel}
-                  </span>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  {[
-                    theme.swatches.bg,
-                    theme.swatches.stage,
-                    theme.swatches.accent,
-                    theme.swatches.glow,
-                  ].map((hex, sIdx) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {theme.paletteLabels.map((lbl) => (
                     <span
-                      key={sIdx}
-                      title={hex}
-                      className="h-4 w-4 rounded-full border border-slate-300/70 shadow-sm"
-                      style={{ backgroundColor: hex }}
+                      key={lbl}
+                      className="rounded-md bg-slate-100 px-2 py-0.5 font-mono text-[10px] font-bold text-slate-700"
+                    >
+                      {lbl}
+                    </span>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1">
+                  {swatchList.map((sw) => (
+                    <span
+                      key={sw.label}
+                      title={`${sw.label}: ${sw.hex}`}
+                      className="h-5 w-5 rounded-full border border-slate-300 shadow-xs"
+                      style={{ backgroundColor: sw.hex }}
                     />
                   ))}
                 </div>
+              </div>
+
+              {/* Quick 1-click Apply button inside each card */}
+              <div className="mt-3 flex justify-end">
+                <button
+                  type="button"
+                  disabled={saving || isLive}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setSelectedId(theme.id);
+                    void applyTheme(theme.id, false);
+                  }}
+                  className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-xs font-bold transition disabled:opacity-60 ${
+                    isLive
+                      ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                      : 'text-white hover:opacity-90'
+                  }`}
+                  style={
+                    isLive
+                      ? undefined
+                      : {
+                          backgroundColor: theme.swatches.accent,
+                          color: theme.swatches.buttonText,
+                        }
+                  }
+                >
+                  {isLive ? (
+                    <>
+                      <Check className="h-3.5 w-3.5" /> Active Theme
+                    </>
+                  ) : (
+                    'Apply This Theme'
+                  )}
+                </button>
               </div>
             </div>
           );

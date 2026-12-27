@@ -74,8 +74,8 @@ export function HomeFeaturedSpotlight({
       aria-label="Featured Product Spotlight"
       className="mx-auto w-full max-w-[1260px] px-4 py-8 sm:px-6 sm:py-12"
     >
-      <div className="grid grid-cols-1 gap-8 rounded-[26px] border border-black/8 bg-white p-4 shadow-[0_18px_45px_-28px_rgba(0,0,0,0.16)] sm:p-8 lg:grid-cols-12 lg:items-center lg:gap-12 lg:p-10">
-        {/* LEFT — Square Gallery with White Prev & GOLD Next Arrows + 4 Thumbnails */}
+      <div className="grid grid-cols-1 gap-8 rounded-[26px] border border-[var(--card-border)] bg-[var(--card-bg)] p-4 shadow-[0_18px_45px_-28px_rgba(0,0,0,0.16)] sm:p-8 lg:grid-cols-12 lg:items-center lg:gap-12 lg:p-10">
+        {/* LEFT — Square Gallery with Prev & Theme Next Arrows + 4 Thumbnails */}
         <div className="lg:col-span-6">
           <div
             onMouseMove={(e) => {
@@ -91,7 +91,7 @@ export function HomeFeaturedSpotlight({
               setZoomActive(false);
               setZoomOrigin({ x: 50, y: 50 });
             }}
-            className="relative flex aspect-square items-center justify-center overflow-hidden rounded-[22px] bg-[#F5F5F3]"
+            className="relative flex aspect-square items-center justify-center overflow-hidden rounded-[22px] bg-[var(--surface-soft)]"
           >
             {images.length > 1 && (
               <>
@@ -101,7 +101,7 @@ export function HomeFeaturedSpotlight({
                   onClick={() =>
                     setSelectedImage((prev) => (prev - 1 + images.length) % images.length)
                   }
-                  className="absolute left-3.5 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl bg-white text-[#0A0A0A] shadow-md transition hover:scale-105"
+                  className="absolute left-3.5 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105"
                 >
                   <ChevronLeft className="h-5 w-5" />
                 </button>
@@ -109,7 +109,7 @@ export function HomeFeaturedSpotlight({
                   type="button"
                   aria-label="Next image"
                   onClick={() => setSelectedImage((prev) => (prev + 1) % images.length)}
-                  className="absolute right-3.5 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl bg-[#FFC107] text-[#0A0A0A] shadow-md transition hover:scale-105 hover:bg-[#FFCA28]"
+                  className="absolute right-3.5 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl bg-[var(--accent-bright)] text-[var(--accent-ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-hover)]"
                 >
                   <ChevronRight className="h-5 w-5" />
                 </button>
@@ -129,7 +129,7 @@ export function HomeFeaturedSpotlight({
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <ShoppingBag className="h-12 w-12 text-black/25" />
+              <ShoppingBag className="h-12 w-12 text-[var(--ink-muted)]" />
             )}
           </div>
 
@@ -140,9 +140,9 @@ export function HomeFeaturedSpotlight({
                   key={im.id ?? idx}
                   type="button"
                   onClick={() => setSelectedImage(idx)}
-                  className={`aspect-square overflow-hidden rounded-[14px] bg-[#F5F5F3] transition ${
+                  className={`aspect-square overflow-hidden rounded-[14px] bg-[var(--surface-soft)] transition ${
                     selectedImage === idx
-                      ? 'ring-2 ring-[#FFC107] ring-offset-2'
+                      ? 'ring-2 ring-[var(--accent-bright)] ring-offset-2'
                       : 'opacity-75 ring-1 ring-black/10 hover:opacity-100'
                   }`}
                 >
@@ -158,61 +158,61 @@ export function HomeFeaturedSpotlight({
           )}
         </div>
 
-        {/* RIGHT — Clean Spotlight Info (Exact Reference Layout, NO In Stock Badge, NO WhatsApp!) */}
+        {/* RIGHT — Clean Spotlight Info */}
         <div className="lg:col-span-6">
           <button
             type="button"
             onClick={() => onOpenProduct(product.slug)}
             className="text-left"
           >
-            <h2 className="font-editorial text-3xl font-bold leading-tight text-[#0A0A0A] transition hover:text-[#B88400] sm:text-4xl">
+            <h2 className="font-editorial text-3xl font-bold leading-tight text-[var(--ink)] transition hover:text-[var(--accent-depth)] sm:text-4xl">
               {decodeHtmlEntities(product.title)}
             </h2>
           </button>
 
-          {/* Bold Gold Current Price + Prominent Red-Highlighted Compare & Savings */}
+          {/* Bold Theme Current Price + Sale Compare & Savings */}
           <div className="mt-4 flex flex-wrap items-center gap-3">
-            <span className="tabular-nums text-2xl font-extrabold text-[#B88400] sm:text-3xl">
+            <span className="tabular-nums text-2xl font-extrabold text-[var(--accent-depth)] sm:text-3xl">
               {formatAEDFull(product.effectivePriceFils)}
             </span>
             {onSale && (
               <>
-                <span className="tabular-nums text-lg font-medium text-[#52525B] line-through decoration-[#DC2626] decoration-2 sm:text-xl">
+                <span className="tabular-nums text-lg font-medium text-[var(--ink-muted)] line-through decoration-[var(--sale)] decoration-2 sm:text-xl">
                   {formatAEDFull(product.regularPriceFils)}
                 </span>
-                <span className="rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs">
+                <span className="rounded-full bg-[var(--sale)] px-2.5 py-0.5 text-[11px] font-extrabold text-white shadow-xs">
                   -{salePct}% OFF
                 </span>
-                <span className="rounded-full bg-[#DC2626]/10 px-2.5 py-0.5 text-[11px] font-extrabold text-[#DC2626]">
+                <span className="rounded-full bg-[var(--sale)]/10 px-2.5 py-0.5 text-[11px] font-extrabold text-[var(--sale)]">
                   Save {formatAEDFull(product.regularPriceFils - product.effectivePriceFils)}
                 </span>
               </>
             )}
           </div>
 
-          <p className="mt-4 text-sm leading-relaxed text-[#3F3F46] sm:text-[15px]">
+          <p className="mt-4 text-sm leading-relaxed text-[var(--ink-secondary)] sm:text-[15px]">
             {cleanProductExcerpt(product.shortDesc || product.description, 220)}
           </p>
 
-          {/* Row: [ - | 1 | + ] + Pill GOLD Add To Cart + Circular Wishlist */}
+          {/* Row: [ - | 1 | + ] + Theme Add To Cart + Circular Wishlist */}
           <div className="mt-6 flex w-full min-w-0 items-center gap-2 sm:gap-3">
-            <div className="inline-flex h-11 shrink-0 items-center overflow-hidden rounded-xl border border-black/20 bg-white sm:h-12">
+            <div className="inline-flex h-11 shrink-0 items-center overflow-hidden rounded-xl border border-[var(--ink-line)] bg-[var(--card-bg)] sm:h-12">
               <button
                 type="button"
                 aria-label="Decrease quantity"
                 onClick={() => setQty((q) => Math.max(1, q - 1))}
-                className="flex h-full w-8 items-center justify-center text-[#0A0A0A] hover:bg-[#F5F5F3] sm:w-10"
+                className="flex h-full w-8 items-center justify-center text-[var(--ink)] hover:bg-[var(--surface-soft)] sm:w-10"
               >
                 <Minus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </button>
-              <span className="flex h-full min-w-[30px] items-center justify-center border-x border-black/10 px-1.5 text-xs font-bold text-[#0A0A0A] tabular-nums sm:min-w-[38px] sm:px-2 sm:text-sm">
+              <span className="flex h-full min-w-[30px] items-center justify-center border-x border-[var(--ink-line)] px-1.5 text-xs font-bold text-[var(--ink)] tabular-nums sm:min-w-[38px] sm:px-2 sm:text-sm">
                 {qty}
               </span>
               <button
                 type="button"
                 aria-label="Increase quantity"
                 onClick={() => setQty((q) => Math.min(20, q + 1))}
-                className="flex h-full w-8 items-center justify-center text-[#0A0A0A] hover:bg-[#F5F5F3] sm:w-10"
+                className="flex h-full w-8 items-center justify-center text-[var(--ink)] hover:bg-[var(--surface-soft)] sm:w-10"
               >
                 <Plus className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </button>
@@ -234,15 +234,15 @@ export function HomeFeaturedSpotlight({
               aria-label={isWishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
               className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full border transition sm:h-12 sm:w-12 ${
                 isWishlisted
-                  ? 'border-[#DC2626] bg-[#DC2626]/10 text-[#DC2626]'
-                  : 'border-black/20 bg-white text-[#0A0A0A] hover:border-[#FFC107]'
+                  ? 'border-[var(--sale)] bg-[var(--sale)]/10 text-[var(--sale)]'
+                  : 'border-[var(--ink-line)] bg-[var(--card-bg)] text-[var(--ink)] hover:border-[var(--accent-bright)]'
               }`}
             >
               <Heart className={`h-4 w-4 sm:h-5 sm:w-5 ${isWishlisted ? 'fill-current' : ''}`} />
             </button>
           </div>
 
-          {/* Full-Width Solid BLACK Buy with Cash on Delivery Button */}
+          {/* Full-Width Solid Dark Buy with Cash on Delivery Button */}
           <button
             type="button"
             onClick={() => onAddAndCheckout({ product, openCheckout: true, packs: qty })}
@@ -252,16 +252,16 @@ export function HomeFeaturedSpotlight({
             <span>Buy with Cash on Delivery</span>
           </button>
 
-          {/* Divider + Share Row with Circular Gold Icons (No Phone/WhatsApp!) */}
-          <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-black/15 pt-5">
-            <span className="text-sm font-bold text-[#0A0A0A]">Share :</span>
+          {/* Divider + Share Row with Circular Theme Icons */}
+          <div className="mt-6 flex flex-wrap items-center gap-3 border-t border-[var(--ink-line)] pt-5">
+            <span className="text-sm font-bold text-[var(--ink)]">Share :</span>
             <div className="flex items-center gap-2">
               <a
                 href={`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Share on Facebook"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFC107] text-xs font-black text-[#0A0A0A] transition hover:scale-110"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-bright)] text-xs font-black text-[var(--accent-ink)] transition hover:scale-110"
               >
                 f
               </a>
@@ -270,7 +270,7 @@ export function HomeFeaturedSpotlight({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Share on X"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFC107] text-xs font-black text-[#0A0A0A] transition hover:scale-110"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-bright)] text-xs font-black text-[var(--accent-ink)] transition hover:scale-110"
               >
                 𝕏
               </a>
@@ -279,7 +279,7 @@ export function HomeFeaturedSpotlight({
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="Share on Pinterest"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#FFC107] text-xs font-black text-[#0A0A0A] transition hover:scale-110"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--accent-bright)] text-xs font-black text-[var(--accent-ink)] transition hover:scale-110"
               >
                 P
               </a>
@@ -287,29 +287,29 @@ export function HomeFeaturedSpotlight({
                 type="button"
                 onClick={handleCopy}
                 aria-label="Copy link"
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-[#F4F4F2] text-[#0A0A0A] transition hover:scale-110 hover:bg-[#FFC107]"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-[var(--surface-soft)] text-[var(--ink)] transition hover:scale-110 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)]"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
               </button>
             </div>
           </div>
 
-          {/* Luxury Trust Mini-Grid */}
+          {/* Trust Mini-Grid */}
           <div className="mt-5 grid grid-cols-3 gap-2.5">
-            <div className="flex flex-col items-center gap-1 rounded-xl border border-black/8 bg-[#FAF9F6] px-2 py-3 text-center">
-              <Truck className="h-4 w-4 text-[#B88400]" />
-              <span className="text-[10px] font-extrabold text-[#0A0A0A] sm:text-[11px]">3–5 Days</span>
-              <span className="text-[9px] text-[#71717A] sm:text-[10px]">UAE Delivery</span>
+            <div className="flex flex-col items-center gap-1 rounded-xl border border-[var(--card-border)] bg-[var(--surface-soft)] px-2 py-3 text-center">
+              <Truck className="h-4 w-4 text-[var(--accent-depth)]" />
+              <span className="text-[10px] font-extrabold text-[var(--ink)] sm:text-[11px]">3–5 Days</span>
+              <span className="text-[9px] text-[var(--ink-muted)] sm:text-[10px]">UAE Delivery</span>
             </div>
-            <div className="flex flex-col items-center gap-1 rounded-xl border border-black/8 bg-[#FAF9F6] px-2 py-3 text-center">
-              <ShieldCheck className="h-4 w-4 text-[#B88400]" />
-              <span className="text-[10px] font-extrabold text-[#0A0A0A] sm:text-[11px]">Pay on Door</span>
-              <span className="text-[9px] text-[#71717A] sm:text-[10px]">Cash on Delivery</span>
+            <div className="flex flex-col items-center gap-1 rounded-xl border border-[var(--card-border)] bg-[var(--surface-soft)] px-2 py-3 text-center">
+              <ShieldCheck className="h-4 w-4 text-[var(--accent-depth)]" />
+              <span className="text-[10px] font-extrabold text-[var(--ink)] sm:text-[11px]">Pay on Door</span>
+              <span className="text-[9px] text-[var(--ink-muted)] sm:text-[10px]">Cash on Delivery</span>
             </div>
-            <div className="flex flex-col items-center gap-1 rounded-xl border border-black/8 bg-[#FAF9F6] px-2 py-3 text-center">
-              <RotateCcw className="h-4 w-4 text-[#B88400]" />
-              <span className="text-[10px] font-extrabold text-[#0A0A0A] sm:text-[11px]">7-Day Return</span>
-              <span className="text-[9px] text-[#71717A] sm:text-[10px]">Easy Refund</span>
+            <div className="flex flex-col items-center gap-1 rounded-xl border border-[var(--card-border)] bg-[var(--surface-soft)] px-2 py-3 text-center">
+              <RotateCcw className="h-4 w-4 text-[var(--accent-depth)]" />
+              <span className="text-[10px] font-extrabold text-[var(--ink)] sm:text-[11px]">7-Day Return</span>
+              <span className="text-[9px] text-[var(--ink-muted)] sm:text-[10px]">Easy Refund</span>
             </div>
           </div>
         </div>

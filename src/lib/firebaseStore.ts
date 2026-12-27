@@ -17,6 +17,9 @@ import { STOREFRONT_FALLBACK } from '../data/storefrontFallback';
 import { extractPixelId, type PixelPlatform } from '../shared/pixels';
 import {
   formatAEDFull,
+  type AbandonedCheckout,
+  type AbandonedCheckoutItem,
+  type AbandonedCheckoutStatus,
   type AnalyticsSummary,
   type Banner,
   type BundleOffer,
@@ -48,8 +51,11 @@ function toIso(val: unknown): string {
   return new Date().toISOString();
 }
 
+let _idSeq = 0;
 function nextNumericId(): number {
-  return Math.max(1, Date.now() * 100 + Math.floor(Math.random() * 100));
+  _idSeq = (_idSeq + 1) % 900;
+  const base = Math.floor(Date.now() / 1000) % 800000;
+  return Math.max(1, base * 1000 + _idSeq + Math.floor(Math.random() * 99));
 }
 
 function slugify(text: string): string {
@@ -118,7 +124,10 @@ function sanitizeProductForDoc(p: Product) {
     ingredients: String(p.ingredients || '').slice(0, 2000),
     allergensHas: String(p.allergensHas || '').slice(0, 500),
     allergensMay: String(p.allergensMay || '').slice(0, 500),
-    categoryId: p.categoryId !== null && p.categoryId !== undefined ? Math.max(0, Math.round(Number(p.categoryId))) : null,
+    categoryId:
+      p.categoryId !== null && p.categoryId !== undefined && Number.isFinite(Number(p.categoryId)) && Number(p.categoryId) > 0
+        ? Math.round(Number(p.categoryId))
+        : null,
     regularPriceFils,
     salePriceFils,
     effectivePriceFils,
@@ -480,6 +489,182 @@ export async function replaceCatalogWithShopifyImport(): Promise<{
   };
 }
 
+export interface CsvImportRow {
+  title: string;
+  slug?: string;
+  sku?: string;
+  description?: string;
+  category?: string;
+  regularPriceAed: number;
+  salePriceAed?: number | null;
+  stockQty?: number;
+  tags?: string[];
+  imageUrls: string[];
+  status?: Product['status'];
+}
+
+export async function importProductsFromCsvRows(rows: CsvImportRow[]): Promise<{
+  importedProducts: number;
+  createdCategories: number;
+  skippedRows: number;
+}> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) {
+    throw new Error('Only the verified store owner can import products.');
+  }
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('No valid product rows found in the CSV file.');
+  }
+
+  const [catSnap, prodSnap] = await Promise.all([
+    getDocs(query(collection(db, 'categories'), limit(100))),
+    getDocs(query(collection(db, 'products'), limit(200))),
+  ]);
+
+  const catBySlug = new Map<string, Category>();
+  let maxCatSort = 0;
+  for (const d of catSnap.docs) {
+    const c = d.data() as Category;
+    catBySlug.set(slugify(c.slug || c.name), c);
+    if ((c.sortOrder || 0) > maxCatSort) maxCatSort = c.sortOrder || 0;
+  }
+
+  const existingProdBySlug = new Map<string, Product>();
+  let maxProdSort = 0;
+  for (const d of prodSnap.docs) {
+    const p = docToProduct(d.data());
+    existingProdBySlug.set(slugify(p.slug || p.title), p);
+    if ((p.sortOrder || 0) > maxProdSort) maxProdSort = p.sortOrder || 0;
+  }
+
+  const ops: Array<{ ref: ReturnType<typeof doc>; data: Record<string, any> }> = [];
+  let createdCategories = 0;
+  let importedProducts = 0;
+  let skippedRows = 0;
+
+  for (const row of rows) {
+    const title = String(row.title || '').trim();
+    if (!title) {
+      skippedRows += 1;
+      continue;
+    }
+
+    let categoryId: number | null = null;
+    const rawCat = String(row.category || '').trim();
+    if (rawCat) {
+      const catSlug = slugify(rawCat);
+      let existingCat = catBySlug.get(catSlug);
+      if (!existingCat) {
+        maxCatSort += 1;
+        const newCatId = nextNumericId();
+        existingCat = {
+          id: newCatId,
+          name: rawCat.slice(0, 120),
+          slug: catSlug,
+          description: `Curated ${rawCat} products delivered across the UAE.`,
+          imageUrl: row.imageUrls[0] || '',
+          sortOrder: maxCatSort,
+          isActive: true,
+        };
+        catBySlug.set(catSlug, existingCat);
+        ops.push({
+          ref: doc(db, 'categories', String(newCatId)),
+          data: {
+            id: existingCat.id,
+            name: existingCat.name,
+            slug: existingCat.slug,
+            description: existingCat.description,
+            imageUrl: existingCat.imageUrl,
+            sortOrder: existingCat.sortOrder,
+            isActive: true,
+            updatedAt: serverTimestamp(),
+          },
+        });
+        createdCategories += 1;
+      }
+      categoryId = existingCat.id;
+    }
+
+    const pSlug = slugify(row.slug || title);
+    const existingProd = existingProdBySlug.get(pSlug);
+    const prodId = existingProd ? existingProd.id : nextNumericId();
+    const regularPriceFils = Math.max(0, Math.round((Number(row.regularPriceAed) || 0) * 100));
+    const salePriceFils =
+      row.salePriceAed !== null && row.salePriceAed !== undefined && Number(row.salePriceAed) > 0 && Number(row.salePriceAed) < Number(row.regularPriceAed)
+        ? Math.round(Number(row.salePriceAed) * 100)
+        : null;
+    const effectivePriceFils = salePriceFils !== null ? salePriceFils : regularPriceFils;
+    const cleanImages = (row.imageUrls || [])
+      .map((u) => String(u || '').trim())
+      .filter(Boolean)
+      .slice(0, 10)
+      .map((url, idx) => ({
+        id: idx + 1,
+        productId: prodId,
+        url,
+        altText: title.slice(0, 160),
+        isPrimary: idx === 0,
+        sortOrder: idx,
+      }));
+
+    maxProdSort += 1;
+    const productObj: Product = {
+      id: prodId,
+      title: title.slice(0, 180),
+      slug: pSlug,
+      sku: String(row.sku || existingProd?.sku || '').trim().slice(0, 80),
+      shortDesc: existingProd?.shortDesc || String(row.description || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220),
+      description: String(row.description || existingProd?.description || '').slice(0, 6000),
+      ingredients: existingProd?.ingredients || '',
+      allergensHas: existingProd?.allergensHas || '',
+      allergensMay: existingProd?.allergensMay || '',
+      categoryId: categoryId ?? existingProd?.categoryId ?? null,
+      regularPriceFils,
+      salePriceFils,
+      effectivePriceFils,
+      stockQty: Number.isFinite(Number(row.stockQty)) ? Math.max(0, Math.round(Number(row.stockQty))) : existingProd?.stockQty ?? 50,
+      trackInventory: true,
+      status: row.status && ['active', 'draft', 'archived'].includes(row.status) ? row.status : 'active',
+      isFeatured: existingProd?.isFeatured ?? importedProducts < 8,
+      showInHero: existingProd?.showInHero ?? false,
+      heroSortOrder: existingProd?.heroSortOrder ?? 0,
+      tags: Array.isArray(row.tags) && row.tags.length > 0 ? row.tags.slice(0, 30) : existingProd?.tags || [],
+      coat: existingProd?.coat || '',
+      stageColor: existingProd?.stageColor || '#F5F5F3',
+      proteinLabel: existingProd?.proteinLabel || '',
+      seoTitle: existingProd?.seoTitle || title.slice(0, 160),
+      seoDescription: existingProd?.seoDescription || '',
+      sortOrder: existingProd?.sortOrder ?? maxProdSort,
+      images: cleanImages.length > 0 ? cleanImages : existingProd?.images || [],
+      variants: existingProd?.variants || [],
+      bundles: existingProd?.bundles || [],
+      foilIndex: existingProd?.foilIndex ?? null,
+      createdAt: existingProd?.createdAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+
+    ops.push({
+      ref: doc(db, 'products', String(prodId)),
+      data: sanitizeProductForDoc(productObj),
+    });
+    importedProducts += 1;
+  }
+
+  for (let i = 0; i < ops.length; i += 350) {
+    const b = writeBatch(db);
+    for (const op of ops.slice(i, i + 350)) {
+      b.set(op.ref, op.data);
+    }
+    try {
+      await b.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'products');
+    }
+  }
+
+  return { importedProducts, createdCategories, skippedRows };
+}
+
 export async function computeQuoteFromFirebase(
   rawItems: Array<{ productId: number; variantId: number | null; bundleId: number | null; packs: number }>,
   couponCode?: string | null,
@@ -558,39 +743,72 @@ export async function computeQuoteFromFirebase(
   let couponValid = false;
 
   const cleanCode = (couponCode || '').trim().toUpperCase();
-  if (cleanCode && /^[A-Z0-9_-]{1,40}$/.test(cleanCode)) {
+  if (cleanCode && !/^[A-Z0-9_-]{1,40}$/.test(cleanCode)) {
+    couponMessage = 'Invalid coupon code format (use letters, numbers, - or _).';
+  } else if (cleanCode) {
     try {
       const discSnap = await getDoc(doc(db, 'discounts', cleanCode));
       if (!discSnap.exists()) {
-        couponMessage = 'Coupon code not found.';
+        couponMessage = `Coupon "${cleanCode}" not found.`;
       } else {
         const disc = discSnap.data() as DiscountCode;
-        const expired = disc.expiresAt && new Date(disc.expiresAt).getTime() < Date.now();
-        const overLimit = disc.usageLimit !== null && disc.usageLimit > 0 && disc.usedCount >= disc.usageLimit;
+        let expired = false;
+        if (disc.expiresAt) {
+          const expRaw = String(disc.expiresAt).trim();
+          const expMs = /^\d{4}-\d{2}-\d{2}$/.test(expRaw)
+            ? new Date(`${expRaw}T23:59:59.999Z`).getTime()
+            : new Date(expRaw).getTime();
+          expired = Number.isFinite(expMs) && expMs < Date.now();
+        }
+        const overLimit =
+          disc.usageLimit !== null &&
+          disc.usageLimit !== undefined &&
+          Number(disc.usageLimit) > 0 &&
+          Number(disc.usedCount || 0) >= Number(disc.usageLimit);
+
+        // Enforce scope (all / products / categories) cleanly
+        const scope = disc.scope || 'all';
+        const scopeIds = Array.isArray(disc.scopeIds) ? disc.scopeIds.map((x) => Number(x)) : [];
+        let eligibleSubtotalFils = subtotalFils;
+        if (scope === 'products' && scopeIds.length > 0) {
+          eligibleSubtotalFils = items
+            .filter((it) => scopeIds.includes(Number(it.productId)))
+            .reduce((sum, it) => sum + it.lineTotalFils, 0);
+        } else if (scope === 'categories' && scopeIds.length > 0) {
+          eligibleSubtotalFils = items
+            .filter((it) => {
+              const p = byId.get(it.productId);
+              return p?.categoryId !== null && p?.categoryId !== undefined && scopeIds.includes(Number(p.categoryId));
+            })
+            .reduce((sum, it) => sum + it.lineTotalFils, 0);
+        }
+
         if (!disc.isActive) {
-          couponMessage = 'This coupon is inactive.';
+          couponMessage = `Coupon "${disc.code}" is currently disabled.`;
         } else if (expired) {
-          couponMessage = 'This coupon has expired.';
+          couponMessage = `Coupon "${disc.code}" has expired.`;
         } else if (overLimit) {
-          couponMessage = 'Coupon usage limit reached.';
-        } else if (subtotalFils < (disc.minOrderFils || 0)) {
-          couponMessage = `Minimum order of ${formatAEDFull(disc.minOrderFils || 0)} required.`;
+          couponMessage = `Coupon "${disc.code}" usage limit has been reached.`;
+        } else if (eligibleSubtotalFils <= 0) {
+          couponMessage = `Coupon "${disc.code}" does not apply to items in your cart.`;
+        } else if (eligibleSubtotalFils < (Number(disc.minOrderFils) || 0)) {
+          couponMessage = `Minimum order of ${formatAEDFull(Number(disc.minOrderFils) || 0)} required for "${disc.code}".`;
         } else {
           if (disc.type === 'percent') {
-            discountFils = Math.round((subtotalFils * Math.min(100, disc.value)) / 100);
+            discountFils = Math.round((eligibleSubtotalFils * Math.min(100, Math.max(0, Number(disc.value) || 0))) / 100);
           } else {
-            discountFils = Math.min(subtotalFils, Math.round(disc.value));
+            discountFils = Math.min(eligibleSubtotalFils, Math.max(0, Math.round(Number(disc.value) || 0)));
           }
-          if (disc.maxDiscountFils && disc.maxDiscountFils > 0) {
-            discountFils = Math.min(discountFils, disc.maxDiscountFils);
+          if (disc.maxDiscountFils && Number(disc.maxDiscountFils) > 0) {
+            discountFils = Math.min(discountFils, Math.round(Number(disc.maxDiscountFils)));
           }
           appliedCode = disc.code;
           couponValid = true;
-          couponMessage = `Coupon ${disc.code} applied!`;
+          couponMessage = `Coupon ${disc.code} applied! You save ${formatAEDFull(discountFils)}.`;
         }
       }
-    } catch {
-      couponMessage = 'Could not verify coupon.';
+    } catch (err) {
+      couponMessage = err instanceof Error ? `Could not verify coupon: ${err.message}` : 'Could not verify coupon.';
     }
   }
 
@@ -785,6 +1003,78 @@ export async function pingVisitorInFirebase(payload: {
     });
   } catch {
     // Non-blocking heartbeat
+  }
+}
+
+export async function saveAbandonedCheckoutInFirebase(payload: {
+  checkoutId: string;
+  sessionId: string;
+  customerName: string;
+  customerPhone: string;
+  customerEmail: string;
+  emirate: string;
+  address: string;
+  couponCode: string;
+  subtotalFils: number;
+  itemCount: number;
+  items: AbandonedCheckoutItem[];
+  status: 'abandoned' | 'recovered';
+  recoveredOrderNumber?: string;
+  isNew: boolean;
+}): Promise<boolean> {
+  const cid = (payload.checkoutId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const sid = (payload.sessionId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128) || 'anon';
+  if (!cid) return false;
+
+  const customerName = String(payload.customerName || '').trim().slice(0, 120);
+  const customerPhone = String(payload.customerPhone || '').trim().slice(0, 40);
+  const customerEmail = String(payload.customerEmail || '').trim().slice(0, 160);
+  if (customerName.length < 2 && customerPhone.length < 5 && customerEmail.length < 4) {
+    return false;
+  }
+
+  const safeItems: AbandonedCheckoutItem[] = (payload.items || []).slice(0, 20).map((it) => ({
+    productId: Math.max(0, Math.round(Number(it.productId) || 0)),
+    productTitle: String(it.productTitle || '').slice(0, 160),
+    productImage: String(it.productImage || '').slice(0, 600),
+    variantName: it.variantName ? String(it.variantName).slice(0, 80) : null,
+    bundleLabel: it.bundleLabel ? String(it.bundleLabel).slice(0, 80) : null,
+    packs: Math.max(1, Math.min(500, Math.round(Number(it.packs) || 1))),
+    lineTotalFils: Math.max(0, Math.min(50000000, Math.round(Number(it.lineTotalFils) || 0))),
+  }));
+
+  const fields = {
+    checkoutId: cid,
+    sessionId: sid,
+    customerName,
+    customerPhone,
+    customerEmail,
+    emirate: String(payload.emirate || '').trim().slice(0, 60),
+    address: String(payload.address || '').trim().slice(0, 500),
+    couponCode: String(payload.couponCode || '').trim().toUpperCase().slice(0, 40),
+    subtotalFils: Math.max(0, Math.min(50000000, Math.round(Number(payload.subtotalFils) || 0))),
+    itemCount: Math.max(0, Math.min(500, Math.round(Number(payload.itemCount) || 0))),
+    items: safeItems,
+    status: payload.status,
+    recoveredOrderNumber: String(payload.recoveredOrderNumber || '').trim().slice(0, 40),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const ref = doc(db, 'abandonedCheckouts', cid);
+    if (payload.isNew) {
+      await setDoc(ref, {
+        ...fields,
+        status: 'abandoned',
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, fields);
+    }
+    return true;
+  } catch {
+    // Non-blocking background lead capture
+    return false;
   }
 }
 
@@ -1597,7 +1887,7 @@ export async function handleFirebaseApiRequest<T = any>(
       homepageContent: s.homepageContent ? stripUndefined(s.homepageContent as any) : undefined,
       socialLinks: s.socialLinks ? stripUndefined(s.socialLinks as any) : undefined,
       policyPages: s.policyPages ? stripUndefined(s.policyPages as any) : undefined,
-      activeThemeId: String(s.activeThemeId || 'royal-purple').slice(0, 40),
+      activeThemeId: String(s.activeThemeId || 'gold-obsidian').slice(0, 40),
       openingGateEnabled: s.openingGateEnabled !== false,
       updatedAt: serverTimestamp(),
     });
@@ -1780,6 +2070,65 @@ export async function handleFirebaseApiRequest<T = any>(
       updatedAt: new Date().toISOString(),
     };
     return { visitors } as T;
+  }
+
+  // ---- ADMIN ABANDONED CHECKOUTS (PII-protected, Admin-only) ----
+  if (pathname === '/api/admin/abandoned-checkouts' && method === 'GET') {
+    try {
+      const snap = await getDocs(query(collection(db, 'abandonedCheckouts'), limit(200)));
+      const checkouts: AbandonedCheckout[] = snap.docs
+        .map((d) => {
+          const r = d.data();
+          const st = String(r.status || 'abandoned');
+          const status: AbandonedCheckoutStatus =
+            st === 'contacted' || st === 'recovered' ? st : 'abandoned';
+          return {
+            checkoutId: String(r.checkoutId || d.id),
+            sessionId: String(r.sessionId || ''),
+            customerName: String(r.customerName || ''),
+            customerPhone: String(r.customerPhone || ''),
+            customerEmail: String(r.customerEmail || ''),
+            emirate: String(r.emirate || ''),
+            address: String(r.address || ''),
+            couponCode: String(r.couponCode || ''),
+            subtotalFils: Number(r.subtotalFils) || 0,
+            itemCount: Number(r.itemCount) || 0,
+            items: Array.isArray(r.items) ? (r.items as AbandonedCheckoutItem[]) : [],
+            status,
+            recoveredOrderNumber: String(r.recoveredOrderNumber || ''),
+            createdAt: toIso(r.createdAt),
+            updatedAt: toIso(r.updatedAt),
+          };
+        })
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      return { checkouts } as T;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'abandonedCheckouts');
+    }
+  }
+
+  const abMatch = pathname.match(/^\/api\/admin\/abandoned-checkouts\/([a-zA-Z0-9_-]+)$/);
+  if (abMatch && (method === 'PATCH' || method === 'PUT')) {
+    const rawStatus = String(body.status || 'abandoned');
+    const status: AbandonedCheckoutStatus =
+      rawStatus === 'contacted' || rawStatus === 'recovered' ? rawStatus : 'abandoned';
+    try {
+      await updateDoc(doc(db, 'abandonedCheckouts', abMatch[1]), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `abandonedCheckouts/${abMatch[1]}`);
+    }
+    return { ok: true } as T;
+  }
+  if (abMatch && method === 'DELETE') {
+    try {
+      await deleteDoc(doc(db, 'abandonedCheckouts', abMatch[1]));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `abandonedCheckouts/${abMatch[1]}`);
+    }
+    return { ok: true } as T;
   }
 
   // ---- ADMIN REVIEWS (with private contact emails merged admin-only) ----

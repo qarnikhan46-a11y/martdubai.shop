@@ -130,7 +130,7 @@ service cloud.firestore {
         && isValidOptStr(d, 'ingredients', 2000)
         && isValidOptStr(d, 'allergensHas', 500)
         && isValidOptStr(d, 'allergensMay', 500)
-        && isValidOptInt(d, 'categoryId', 0, 1000000000)
+        && isValidOptInt(d, 'categoryId', 0, 9000000000000000)
         && d.regularPriceFils is int && d.regularPriceFils >= 0 && d.regularPriceFils <= 50000000
         && isValidOptInt(d, 'salePriceFils', 0, 50000000)
         && d.effectivePriceFils is int && d.effectivePriceFils >= 0 && d.effectivePriceFils <= 50000000
@@ -329,6 +329,52 @@ service cloud.firestore {
         && d.createdAt == request.time;
     }
 
+    function hasAbandonedContact(d) {
+      return (('customerName' in d) && d.customerName is string && d.customerName.size() >= 2)
+        || (('customerPhone' in d) && d.customerPhone is string && d.customerPhone.size() >= 5)
+        || (('customerEmail' in d) && d.customerEmail is string && d.customerEmail.size() >= 4);
+    }
+
+    function isValidAbandonedCheckoutFields(d) {
+      return d.keys().hasOnly([
+          'checkoutId', 'sessionId', 'customerName', 'customerPhone', 'customerEmail',
+          'emirate', 'address', 'couponCode', 'subtotalFils', 'itemCount', 'items',
+          'status', 'recoveredOrderNumber', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(d.checkoutId)
+        && isValidId(d.sessionId)
+        && isValidOptStr(d, 'customerName', 120)
+        && isValidOptStr(d, 'customerPhone', 40)
+        && isValidOptStr(d, 'customerEmail', 160)
+        && isValidOptStr(d, 'emirate', 60)
+        && isValidOptStr(d, 'address', 500)
+        && isValidOptStr(d, 'couponCode', 40)
+        && isValidOptStr(d, 'recoveredOrderNumber', 40)
+        && d.subtotalFils is int && d.subtotalFils >= 0 && d.subtotalFils <= 50000000
+        && d.itemCount is int && d.itemCount >= 0 && d.itemCount <= 500
+        && d.items is list && d.items.size() <= 20
+        && (d.items.size() == 0 || d.items[0] is map)
+        && hasAbandonedContact(d);
+    }
+
+    function isValidAbandonedCheckoutCreate(d, pathId) {
+      return d.keys().hasAll(['checkoutId', 'sessionId', 'subtotalFils', 'itemCount', 'items', 'status', 'createdAt', 'updatedAt'])
+        && isValidAbandonedCheckoutFields(d)
+        && d.checkoutId == pathId
+        && d.status == 'abandoned'
+        && d.createdAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidAbandonedCheckoutUpdate(d, prev) {
+      return isValidAbandonedCheckoutFields(d)
+        && d.checkoutId == prev.checkoutId
+        && d.createdAt == prev.createdAt
+        && prev.status == 'abandoned'
+        && d.status in ['abandoned', 'recovered']
+        && d.updatedAt == request.time;
+    }
+
     // Startup connection check document
     match /test/{docId} {
       allow get: if isValidId(docId) && docId == 'connection';
@@ -458,6 +504,21 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(subId) && isValidNewsletterCreate(incoming());
       allow delete: if isAdmin() && isValidId(subId);
+    }
+
+    // Incomplete / abandoned checkouts (PII isolated: public write-only create/update on own draft, Admin-only read/list/delete)
+    match /abandonedCheckouts/{checkoutId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(checkoutId) && isValidAbandonedCheckoutCreate(incoming(), checkoutId);
+      allow update: if isValidId(checkoutId) && (
+        isAdmin() && incoming().status in ['abandoned', 'contacted', 'recovered']
+          && incoming().checkoutId == existing().checkoutId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        || isValidAbandonedCheckoutUpdate(incoming(), existing())
+      );
+      allow delete: if isAdmin() && isValidId(checkoutId);
     }
   }
 }
