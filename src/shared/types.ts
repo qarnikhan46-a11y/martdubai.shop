@@ -355,6 +355,29 @@ export interface AbandonedCheckout {
   updatedAt: string;
 }
 
+export type PwaInstallPlatform = 'android' | 'ios' | 'desktop' | 'other';
+export type PwaInstallDeviceType = 'mobile' | 'tablet' | 'desktop';
+export type PwaInstallSource = 'header_button' | 'install_banner' | 'browser_prompt' | 'standalone_open';
+export type PwaInstallStatus = 'active' | 'inactive' | 'uninstalled';
+export type PwaBrowserName = 'Chrome' | 'Safari' | 'Edge' | 'Samsung' | 'Firefox' | 'Other';
+
+export interface PwaInstallRecord {
+  installId: string;
+  platform: PwaInstallPlatform;
+  deviceType: PwaInstallDeviceType;
+  browser: PwaBrowserName;
+  source: PwaInstallSource;
+  installPage: string;
+  lastPage: string;
+  exitPage: string;
+  status: PwaInstallStatus;
+  isAppUser: boolean;
+  sessionsCount: number;
+  installedAt: string;
+  lastSeenAt: string;
+  updatedAt: string;
+}
+
 export interface DiscountCode {
   id: number;
   code: string;

@@ -27,6 +27,7 @@ import {
   RefreshCw,
   Settings,
   ShoppingCart,
+  Smartphone,
   Sparkles,
   Star,
   Tag,
@@ -81,6 +82,7 @@ import { AdminAbandonedCheckoutsPanel } from './AdminAbandonedCheckoutsPanel';
 import { AdminDealsPanel } from './AdminDealsPanel';
 import { AdminHomepagePanel } from './AdminHomepagePanel';
 import { AdminPixelsPanel } from './AdminPixelsPanel';
+import { AdminPwaInstallsPanel } from './AdminPwaInstallsPanel';
 import { AdminReviewsPanel } from './AdminReviewsPanel';
 import { AdminSalesPopupPanel } from './AdminSalesPopupPanel';
 import { AdminThemesPanel } from './AdminThemesPanel';
@@ -109,6 +111,7 @@ type AdminTab =
   | 'deals'
   | 'analytics'
   | 'visitors'
+  | 'app-installs'
   | 'pixels'
   | 'whatsapp'
   | 'settings';
@@ -129,6 +132,7 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: any }> = [
   { id: 'reviews', label: 'Reviews', icon: Star },
   { id: 'analytics', label: 'Analytics', icon: BarChart3 },
   { id: 'visitors', label: 'Live Visitors', icon: Activity },
+  { id: 'app-installs', label: 'App Installs', icon: Smartphone },
   { id: 'pixels', label: 'Marketing Pixels', icon: Code2 },
   { id: 'whatsapp', label: 'WhatsApp', icon: MessageCircle },
   { id: 'settings', label: 'General Settings', icon: Settings },
@@ -1544,6 +1548,11 @@ export function AdminDashboard({
           {/* ABANDONED / INCOMPLETE CHECKOUT LEADS */}
           {tab === 'abandoned-checkouts' && (
             <AdminAbandonedCheckoutsPanel token={token} notify={notify} />
+          )}
+
+          {/* PWA APP INSTALLS & EXIT-PAGE ANALYTICS */}
+          {tab === 'app-installs' && (
+            <AdminPwaInstallsPanel token={token} notify={notify} />
           )}
         </main>
       </div>

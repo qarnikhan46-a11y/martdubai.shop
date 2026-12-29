@@ -375,6 +375,58 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    function isValidPwaInstallFields(d) {
+      return d.keys().hasAll([
+          'installId', 'platform', 'deviceType', 'browser', 'source',
+          'installPage', 'lastPage', 'exitPage', 'status', 'isAppUser',
+          'sessionsCount', 'installedAt', 'lastSeenAt', 'updatedAt'
+        ])
+        && d.keys().hasOnly([
+          'installId', 'platform', 'deviceType', 'browser', 'source',
+          'installPage', 'lastPage', 'exitPage', 'status', 'isAppUser',
+          'sessionsCount', 'installedAt', 'lastSeenAt', 'updatedAt'
+        ])
+        && isValidId(d.installId)
+        && d.platform in ['android', 'ios', 'desktop', 'other']
+        && d.deviceType in ['mobile', 'tablet', 'desktop']
+        && d.browser in ['Chrome', 'Safari', 'Edge', 'Samsung', 'Firefox', 'Other']
+        && d.source in ['header_button', 'install_banner', 'browser_prompt', 'standalone_open']
+        && d.installPage is string && d.installPage.size() >= 1 && d.installPage.size() <= 200
+        && d.lastPage is string && d.lastPage.size() >= 1 && d.lastPage.size() <= 200
+        && d.exitPage is string && d.exitPage.size() >= 1 && d.exitPage.size() <= 200
+        && d.status in ['active', 'inactive', 'uninstalled']
+        && d.isAppUser is bool
+        && d.sessionsCount is int && d.sessionsCount >= 1 && d.sessionsCount <= 1000000;
+    }
+
+    function isValidPwaInstallCreate(d, pathId) {
+      return isValidPwaInstallFields(d)
+        && d.installId == pathId
+        && d.status == 'active'
+        && d.installedAt == request.time
+        && d.lastSeenAt == request.time
+        && d.updatedAt == request.time;
+    }
+
+    function isValidPwaInstallHeartbeat(d, prev) {
+      return isValidPwaInstallFields(d)
+        && d.installId == prev.installId
+        && d.platform == prev.platform
+        && d.deviceType == prev.deviceType
+        && d.browser == prev.browser
+        && d.source == prev.source
+        && d.installPage == prev.installPage
+        && d.installedAt == prev.installedAt
+        && d.status == 'active'
+        && d.sessionsCount >= prev.sessionsCount
+        && d.sessionsCount <= prev.sessionsCount + 1
+        && d.lastSeenAt == request.time
+        && d.updatedAt == request.time
+        && d.diff(prev).affectedKeys().hasOnly([
+          'lastPage', 'exitPage', 'status', 'isAppUser', 'sessionsCount', 'lastSeenAt', 'updatedAt'
+        ]);
+    }
+
     // Startup connection check document
     match /test/{docId} {
       allow get: if isValidId(docId) && docId == 'connection';
@@ -519,6 +571,23 @@ service cloud.firestore {
         || isValidAbandonedCheckoutUpdate(incoming(), existing())
       );
       allow delete: if isAdmin() && isValidId(checkoutId);
+    }
+
+    // Anonymous PWA install & exit-page analytics (public write-only create/heartbeat on own installId; Admin-only read/list/status/delete)
+    match /pwaInstalls/{installId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(installId) && isValidPwaInstallCreate(incoming(), installId);
+      allow update: if isValidId(installId) && (
+        (
+          isAdmin()
+          && isValidPwaInstallFields(incoming())
+          && incoming().installId == existing().installId
+          && incoming().installedAt == existing().installedAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        ) || isValidPwaInstallHeartbeat(incoming(), existing())
+      );
+      allow delete: if isAdmin() && isValidId(installId);
     }
   }
 }

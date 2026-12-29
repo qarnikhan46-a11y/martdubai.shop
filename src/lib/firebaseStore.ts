@@ -4,6 +4,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  increment,
   limit,
   query,
   serverTimestamp,
@@ -38,6 +39,12 @@ import {
   type ProductImage,
   type ProductReview,
   type ProductVariant,
+  type PwaBrowserName,
+  type PwaInstallDeviceType,
+  type PwaInstallPlatform,
+  type PwaInstallRecord,
+  type PwaInstallSource,
+  type PwaInstallStatus,
   type StoreSettings,
 } from '../shared/types';
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
@@ -1074,6 +1081,73 @@ export async function saveAbandonedCheckoutInFirebase(payload: {
     return true;
   } catch {
     // Non-blocking background lead capture
+    return false;
+  }
+}
+
+export async function recordPwaInstallCreateInFirebase(payload: {
+  installId: string;
+  platform: PwaInstallPlatform;
+  deviceType: PwaInstallDeviceType;
+  browser: PwaBrowserName;
+  source: PwaInstallSource;
+  installPage: string;
+  isAppUser: boolean;
+}): Promise<boolean> {
+  const id = (payload.installId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+  if (!id) return false;
+  const page = (String(payload.installPage || '/').trim() || '/').slice(0, 200);
+  try {
+    await setDoc(doc(db, 'pwaInstalls', id), {
+      installId: id,
+      platform: payload.platform,
+      deviceType: payload.deviceType,
+      browser: payload.browser,
+      source: payload.source,
+      installPage: page,
+      lastPage: page,
+      exitPage: page,
+      status: 'active',
+      isAppUser: Boolean(payload.isAppUser),
+      sessionsCount: 1,
+      installedAt: serverTimestamp(),
+      lastSeenAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function recordPwaInstallHeartbeatInFirebase(payload: {
+  installId: string;
+  lastPage: string;
+  exitPage?: string;
+  isAppUser?: boolean;
+  incrementSession?: boolean;
+}): Promise<boolean> {
+  const id = (payload.installId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
+  if (!id) return false;
+  const lastPage = (String(payload.lastPage || '/').trim() || '/').slice(0, 200);
+  const exitPage = (String(payload.exitPage || lastPage).trim() || '/').slice(0, 200);
+  const patch: Record<string, unknown> = {
+    lastPage,
+    exitPage,
+    status: 'active',
+    lastSeenAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
+  if (typeof payload.isAppUser === 'boolean') {
+    patch.isAppUser = payload.isAppUser;
+  }
+  if (payload.incrementSession) {
+    patch.sessionsCount = increment(1);
+  }
+  try {
+    await updateDoc(doc(db, 'pwaInstalls', id), patch);
+    return true;
+  } catch {
     return false;
   }
 }
@@ -2135,6 +2209,80 @@ export async function handleFirebaseApiRequest<T = any>(
       await deleteDoc(doc(db, 'abandonedCheckouts', abMatch[1]));
     } catch (err) {
       handleFirestoreError(err, OperationType.DELETE, `abandonedCheckouts/${abMatch[1]}`);
+    }
+    return { ok: true } as T;
+  }
+
+  // ---- ADMIN PWA INSTALL ANALYTICS (Admin-only) ----
+  if (pathname === '/api/admin/pwa-installs' && method === 'GET') {
+    try {
+      const snap = await getDocs(query(collection(db, 'pwaInstalls'), limit(500)));
+      const installs: PwaInstallRecord[] = snap.docs
+        .map((d) => {
+          const r = d.data();
+          const st = String(r.status || 'active');
+          const status: PwaInstallStatus =
+            st === 'inactive' || st === 'uninstalled' ? st : 'active';
+          const plat = String(r.platform || 'other');
+          const platform: PwaInstallPlatform =
+            plat === 'android' || plat === 'ios' || plat === 'desktop' ? plat : 'other';
+          const dt = String(r.deviceType || 'mobile');
+          const deviceType: PwaInstallDeviceType =
+            dt === 'tablet' || dt === 'desktop' ? dt : 'mobile';
+          const src = String(r.source || 'standalone_open');
+          const source: PwaInstallSource =
+            src === 'header_button' || src === 'install_banner' || src === 'browser_prompt'
+              ? src
+              : 'standalone_open';
+          const br = String(r.browser || 'Other');
+          const browser: PwaBrowserName =
+            br === 'Chrome' || br === 'Safari' || br === 'Edge' || br === 'Samsung' || br === 'Firefox'
+              ? br
+              : 'Other';
+          return {
+            installId: String(r.installId || d.id),
+            platform,
+            deviceType,
+            browser,
+            source,
+            installPage: String(r.installPage || '/'),
+            lastPage: String(r.lastPage || '/'),
+            exitPage: String(r.exitPage || r.lastPage || '/'),
+            status,
+            isAppUser: Boolean(r.isAppUser),
+            sessionsCount: Math.max(1, Number(r.sessionsCount) || 1),
+            installedAt: toIso(r.installedAt),
+            lastSeenAt: toIso(r.lastSeenAt),
+            updatedAt: toIso(r.updatedAt),
+          };
+        })
+        .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+      return { installs } as T;
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, 'pwaInstalls');
+    }
+  }
+
+  const pwaMatch = pathname.match(/^\/api\/admin\/pwa-installs\/([a-zA-Z0-9_-]+)$/);
+  if (pwaMatch && (method === 'PATCH' || method === 'PUT')) {
+    const rawStatus = String(body.status || 'active');
+    const status: PwaInstallStatus =
+      rawStatus === 'inactive' || rawStatus === 'uninstalled' ? rawStatus : 'active';
+    try {
+      await updateDoc(doc(db, 'pwaInstalls', pwaMatch[1]), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `pwaInstalls/${pwaMatch[1]}`);
+    }
+    return { ok: true } as T;
+  }
+  if (pwaMatch && method === 'DELETE') {
+    try {
+      await deleteDoc(doc(db, 'pwaInstalls', pwaMatch[1]));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `pwaInstalls/${pwaMatch[1]}`);
     }
     return { ok: true } as T;
   }

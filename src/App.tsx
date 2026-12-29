@@ -76,7 +76,7 @@ import { getThemeById, syncThemeFavicon, THEME_CACHE_KEY } from './shared/themes
 import { CompareModal, CompareTray } from './components/CompareModal';
 import { OrderTrackingModal } from './components/OrderTrackingModal';
 import { ProductDetailView } from './components/ProductDetailView';
-import { OfflineIndicator, PWAInstallBanner, PWAInstallButton } from './components/PWAInstall';
+import { OfflineIndicator, PWAInstallBanner, PWAInstallButton, PwaRouteTracker } from './components/PWAInstall';
 import { PriceRangeSlider } from './components/PriceRangeSlider';
 import { QuickCheckoutModal } from './components/QuickCheckoutModal';
 import { QuickViewModal } from './components/QuickViewModal';
@@ -2889,6 +2889,19 @@ export default function App() {
       {/* Automatic Mobile & Tablet App Install Notification Suggestion */}
       <PWAInstallBanner
         hidden={checkoutOpen || wishlistOpen || compareOpen || Boolean(quickViewProduct) || trackingOpen || Boolean(policyModalKey)}
+      />
+
+      {/* Tracks installed app opens and exit pages for Admin -> App Installs */}
+      <PwaRouteTracker
+        currentPath={
+          view === 'product' && activeSlug
+            ? `/product/${activeSlug}`
+            : view === 'products'
+              ? '/products'
+              : view === 'categories'
+                ? '/categories'
+                : '/'
+        }
       />
 
         {/* Offline Status Pill */}

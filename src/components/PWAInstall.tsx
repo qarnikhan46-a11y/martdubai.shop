@@ -1,5 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Download, MoreVertical, Share, Smartphone, WifiOff, X } from 'lucide-react';
+import {
+  recordPwaInstallCreateInFirebase,
+  recordPwaInstallHeartbeatInFirebase,
+} from '../lib/firebaseStore';
+import type {
+  PwaBrowserName,
+  PwaInstallDeviceType,
+  PwaInstallPlatform,
+  PwaInstallSource,
+} from '../shared/types';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -8,14 +18,118 @@ interface BeforeInstallPromptEvent extends Event {
 
 const DISMISS_KEY = 'martdubai_pwa_banner_dismissed_at';
 const DISMISS_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
+const INSTALL_ID_KEY = 'martdubai_pwa_install_id';
+const INSTALL_RECORDED_KEY = 'martdubai_pwa_install_recorded';
+const SESSION_SYNCED_KEY = 'martdubai_pwa_session_synced';
 
-// Module-level store so header button and mobile/tablet notification banner share the same event
 let sharedDeferredPrompt: BeforeInstallPromptEvent | null = null;
+let pendingInstallSource: PwaInstallSource | null = null;
 const promptListeners = new Set<(e: BeforeInstallPromptEvent | null) => void>();
 
 function notifyPromptListeners() {
   for (const fn of promptListeners) {
     fn(sharedDeferredPrompt);
+  }
+}
+
+function getOrCreateInstallId(): string {
+  try {
+    const existing = localStorage.getItem(INSTALL_ID_KEY);
+    if (existing && /^[a-zA-Z0-9_-]{6,100}$/.test(existing)) return existing;
+    const uid =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID().replace(/[^a-zA-Z0-9]/g, '').slice(0, 20)
+        : `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+    const next = `pwa-${uid}`;
+    localStorage.setItem(INSTALL_ID_KEY, next);
+    return next;
+  } catch {
+    return `pwa-${Date.now().toString(36)}`;
+  }
+}
+
+function detectInstallMetadata(): {
+  platform: PwaInstallPlatform;
+  deviceType: PwaInstallDeviceType;
+  browser: PwaBrowserName;
+} {
+  if (typeof window === 'undefined') {
+    return { platform: 'other', deviceType: 'desktop', browser: 'Other' };
+  }
+  const ua = window.navigator.userAgent;
+  const isIPadOS = ua.includes('Mac') && 'ontouchend' in document;
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || isIPadOS;
+  const isAndroid = /Android/i.test(ua);
+
+  const platform: PwaInstallPlatform = isAndroid
+    ? 'android'
+    : isIOS
+      ? 'ios'
+      : /Windows|Macintosh|Linux|CrOS/i.test(ua)
+        ? 'desktop'
+        : 'other';
+
+  const w = window.innerWidth;
+  const deviceType: PwaInstallDeviceType =
+    /iPad/i.test(ua) || isIPadOS || (isAndroid && !/Mobile/i.test(ua)) || (w >= 640 && w < 1024)
+      ? 'tablet'
+      : /iPhone|iPod|Android.*Mobile|Mobile/i.test(ua) || w < 640
+        ? 'mobile'
+        : 'desktop';
+
+  let browser: PwaBrowserName = 'Other';
+  if (/SamsungBrowser/i.test(ua)) browser = 'Samsung';
+  else if (/Edg/i.test(ua)) browser = 'Edge';
+  else if (/Firefox|FxiOS/i.test(ua)) browser = 'Firefox';
+  else if (/Chrome|CriOS/i.test(ua)) browser = 'Chrome';
+  else if (/Safari/i.test(ua)) browser = 'Safari';
+
+  return { platform, deviceType, browser };
+}
+
+function normalizeCurrentPage(): string {
+  if (typeof window === 'undefined') return '/';
+  const raw = window.location.pathname || '/';
+  return raw.slice(0, 200);
+}
+
+async function ensureInstallRecordCreated(source: PwaInstallSource, isAppUser: boolean): Promise<void> {
+  const installId = getOrCreateInstallId();
+  let alreadyRecorded = false;
+  try {
+    alreadyRecorded = localStorage.getItem(INSTALL_RECORDED_KEY) === '1';
+  } catch {
+    alreadyRecorded = false;
+  }
+  if (alreadyRecorded) {
+    if (isAppUser) {
+      await recordPwaInstallHeartbeatInFirebase({
+        installId,
+        lastPage: normalizeCurrentPage(),
+        exitPage: normalizeCurrentPage(),
+        isAppUser: true,
+        incrementSession: false,
+      });
+    }
+    return;
+  }
+  const meta = detectInstallMetadata();
+  const ok = await recordPwaInstallCreateInFirebase({
+    installId,
+    platform: meta.platform,
+    deviceType: meta.deviceType,
+    browser: meta.browser,
+    source,
+    installPage: normalizeCurrentPage(),
+    isAppUser,
+  });
+  if (ok) {
+    try {
+      localStorage.setItem(INSTALL_RECORDED_KEY, '1');
+      sessionStorage.setItem(SESSION_SYNCED_KEY, '1');
+    } catch {
+      // Ignore storage errors
+    }
   }
 }
 
@@ -26,8 +140,11 @@ if (typeof window !== 'undefined') {
     notifyPromptListeners();
   });
   window.addEventListener('appinstalled', () => {
+    const source: PwaInstallSource = pendingInstallSource || 'browser_prompt';
+    pendingInstallSource = null;
     sharedDeferredPrompt = null;
     notifyPromptListeners();
+    void ensureInstallRecordCreated(source, true);
   });
 }
 
@@ -74,7 +191,7 @@ function markBannerDismissed(): void {
   }
 }
 
-export function usePWAInstall() {
+export function usePWAInstall(source: PwaInstallSource = 'header_button') {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(
     sharedDeferredPrompt,
   );
@@ -102,14 +219,17 @@ export function usePWAInstall() {
 
   const triggerInstall = async (): Promise<'installed' | 'dismissed' | 'guide'> => {
     if (deferredPrompt) {
+      pendingInstallSource = source;
       await deferredPrompt.prompt();
       const choice = await deferredPrompt.userChoice;
       sharedDeferredPrompt = null;
       notifyPromptListeners();
       if (choice.outcome === 'accepted') {
         setIsInstalled(true);
+        void ensureInstallRecordCreated(source, true);
         return 'installed';
       }
+      pendingInstallSource = null;
       return 'dismissed';
     }
     setShowGuide(true);
@@ -124,6 +244,76 @@ export function usePWAInstall() {
     setShowGuide,
     triggerInstall,
   };
+}
+
+/**
+ * Tracks installed-app sessions and exit pages (last page viewed when hiding/closing the app)
+ * with minimal Firestore writes (1 session open + exit page only on hide/close).
+ */
+export function PwaRouteTracker({ currentPath }: { currentPath: string }) {
+  const latestPathRef = useRef<string>(currentPath || '/');
+  const lastReportedExitRef = useRef<string>('');
+
+  useEffect(() => {
+    latestPathRef.current = (currentPath || '/').slice(0, 200);
+  }, [currentPath]);
+
+  useEffect(() => {
+    const standalone = detectStandalone();
+    if (!standalone) return;
+
+    const installId = getOrCreateInstallId();
+    let alreadyRecorded = false;
+    let sessionSynced = false;
+    try {
+      alreadyRecorded = localStorage.getItem(INSTALL_RECORDED_KEY) === '1';
+      sessionSynced = sessionStorage.getItem(SESSION_SYNCED_KEY) === '1';
+    } catch {
+      // Ignore storage errors
+    }
+
+    if (!alreadyRecorded) {
+      void ensureInstallRecordCreated('standalone_open', true);
+    } else if (!sessionSynced) {
+      try {
+        sessionStorage.setItem(SESSION_SYNCED_KEY, '1');
+      } catch {
+        // Ignore storage errors
+      }
+      void recordPwaInstallHeartbeatInFirebase({
+        installId,
+        lastPage: latestPathRef.current,
+        exitPage: latestPathRef.current,
+        isAppUser: true,
+        incrementSession: true,
+      });
+    }
+
+    const reportExit = () => {
+      const exitPage = latestPathRef.current || '/';
+      if (exitPage === lastReportedExitRef.current) return;
+      lastReportedExitRef.current = exitPage;
+      void recordPwaInstallHeartbeatInFirebase({
+        installId,
+        lastPage: exitPage,
+        exitPage,
+        isAppUser: true,
+        incrementSession: false,
+      });
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') reportExit();
+    };
+    window.addEventListener('pagehide', reportExit);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', reportExit);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, []);
+
+  return null;
 }
 
 function InstallGuideModal({
@@ -238,7 +428,7 @@ export function PWAInstallButton({
   variant?: 'header' | 'footer';
   className?: string;
 }) {
-  const { isInstalled, isIOS, showGuide, setShowGuide, triggerInstall } = usePWAInstall();
+  const { isInstalled, isIOS, showGuide, setShowGuide, triggerInstall } = usePWAInstall('header_button');
 
   if (isInstalled) return null;
 
@@ -269,7 +459,7 @@ export function PWAInstallButton({
  * Slides in cleanly below the sticky header so it never blocks bottom nav, WhatsApp, or SalesPopup.
  */
 export function PWAInstallBanner({ hidden = false }: { hidden?: boolean }) {
-  const { isInstalled, isIOS, showGuide, setShowGuide, triggerInstall } = usePWAInstall();
+  const { isInstalled, isIOS, showGuide, setShowGuide, triggerInstall } = usePWAInstall('install_banner');
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
@@ -299,7 +489,6 @@ export function PWAInstallBanner({ hidden = false }: { hidden?: boolean }) {
       setVisible(false);
       if (result === 'dismissed') markBannerDismissed();
     } else {
-      // Guide modal opened — dismiss the floating notification behind it
       setVisible(false);
     }
   };

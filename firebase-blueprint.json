@@ -276,6 +276,28 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["checkoutId", "sessionId", "subtotalFils", "itemCount", "items", "status", "createdAt", "updatedAt"]
+    },
+    "PwaInstall": {
+      "title": "PwaInstall",
+      "description": "Anonymous PWA installation, active session, source, and exit-page telemetry record (public write-only on own installId, Admin-only read/list/delete).",
+      "type": "object",
+      "properties": {
+        "installId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "platform": { "type": "string", "enum": ["android", "ios", "desktop", "other"] },
+        "deviceType": { "type": "string", "enum": ["mobile", "tablet", "desktop"] },
+        "browser": { "type": "string", "enum": ["Chrome", "Safari", "Edge", "Samsung", "Firefox", "Other"] },
+        "source": { "type": "string", "enum": ["header_button", "install_banner", "browser_prompt", "standalone_open"] },
+        "installPage": { "type": "string", "maxLength": 200 },
+        "lastPage": { "type": "string", "maxLength": 200 },
+        "exitPage": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["active", "inactive", "uninstalled"] },
+        "isAppUser": { "type": "boolean" },
+        "sessionsCount": { "type": "integer" },
+        "installedAt": { "type": "string", "format": "date-time" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["installId", "platform", "deviceType", "browser", "source", "installPage", "lastPage", "exitPage", "status", "isAppUser", "sessionsCount", "installedAt", "lastSeenAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -330,6 +352,10 @@
     "/abandonedCheckouts/{checkoutId}": {
       "schema": { "$ref": "#/entities/AbandonedCheckout" },
       "description": "Incomplete checkout leads with customer contact & cart snapshot (public write-only create/update on own draft, Admin-only read/list/delete)."
+    },
+    "/pwaInstalls/{installId}": {
+      "schema": { "$ref": "#/entities/PwaInstall" },
+      "description": "PWA install source, device/platform, active heartbeat, and top exit-page analytics (public write-only create/update on own installId, Admin-only read/list/delete)."
     }
   }
 }
