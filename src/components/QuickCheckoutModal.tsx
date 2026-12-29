@@ -118,6 +118,51 @@ export function QuickCheckoutModal({
     }
   }, [open, confirmedOrder]);
 
+  // Completely lock background page scrolling while the checkout modal is open (iOS, Android, tablet, desktop)
+  useEffect(() => {
+    if (!open) return;
+    const scrollY = window.scrollY;
+    const html = document.documentElement;
+    const body = document.body;
+
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlOverscroll = html.style.overscrollBehavior;
+    const prevHtmlScrollBehavior = html.style.scrollBehavior;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyPosition = body.style.position;
+    const prevBodyTop = body.style.top;
+    const prevBodyLeft = body.style.left;
+    const prevBodyRight = body.style.right;
+    const prevBodyWidth = body.style.width;
+    const prevBodyOverscroll = body.style.overscrollBehavior;
+
+    html.style.overflow = 'hidden';
+    html.style.overscrollBehavior = 'none';
+    body.style.overflow = 'hidden';
+    body.style.overscrollBehavior = 'none';
+    body.style.position = 'fixed';
+    body.style.top = `-${scrollY}px`;
+    body.style.left = '0';
+    body.style.right = '0';
+    body.style.width = '100%';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.overscrollBehavior = prevHtmlOverscroll;
+      body.style.overflow = prevBodyOverflow;
+      body.style.overscrollBehavior = prevBodyOverscroll;
+      body.style.position = prevBodyPosition;
+      body.style.top = prevBodyTop;
+      body.style.left = prevBodyLeft;
+      body.style.right = prevBodyRight;
+      body.style.width = prevBodyWidth;
+
+      html.style.scrollBehavior = 'auto';
+      window.scrollTo(0, scrollY);
+      html.style.scrollBehavior = prevHtmlScrollBehavior;
+    };
+  }, [open]);
+
   const abandonedItems = useMemo<AbandonedCheckoutItem[]>(
     () =>
       items.slice(0, 20).map((it) => ({
@@ -376,7 +421,7 @@ export function QuickCheckoutModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-[#0A0A0A]/60 p-0 backdrop-blur-xs sm:items-center sm:p-4"
+      className="fixed inset-0 z-[90] flex items-end justify-center overflow-hidden overscroll-contain bg-[#0A0A0A]/65 p-0 backdrop-blur-xs sm:items-center sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="quick-checkout-title"
@@ -384,9 +429,9 @@ export function QuickCheckoutModal({
         if (e.target === e.currentTarget) handleCloseWithCapture();
       }}
     >
-      <div className="animate-modal-in flex max-h-[94svh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-[var(--bg)] text-[var(--ink)] shadow-2xl sm:rounded-3xl">
+      <div className="animate-modal-in flex max-h-[92dvh] w-full max-w-xl flex-col overflow-hidden rounded-t-3xl bg-[var(--bg)] text-[var(--ink)] shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl">
         {/* Header — Active Theme Header with Accent Border */}
-        <div className="flex items-center justify-between border-b-2 border-[var(--accent-bright)] bg-[var(--header-solid)] px-4 py-4 text-white sm:px-5">
+        <div className="flex shrink-0 items-center justify-between border-b-2 border-[var(--accent-bright)] bg-[var(--header-solid)] px-4 py-4 text-white sm:px-5">
           <div className="min-w-0 pr-3">
             <h2 id="quick-checkout-title" className="font-editorial text-xl font-bold leading-tight text-white sm:text-2xl">
               {confirmedOrder ? 'Order Confirmed!' : 'Your Cart & COD Checkout'}
@@ -408,7 +453,7 @@ export function QuickCheckoutModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 [-webkit-overflow-scrolling:touch] sm:px-5">
           {confirmedOrder ? (
             <div className="py-4 text-center">
               <div className="mx-auto mb-3 flex h-16 w-16 items-center justify-center rounded-full bg-emerald-100 text-[#059669]">
@@ -741,7 +786,7 @@ export function QuickCheckoutModal({
 
         {/* Footer CTA */}
         {!confirmedOrder && items.length > 0 && (
-          <div className="border-t border-[var(--ink-line)] bg-[var(--card-bg)] px-4 py-3.5 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-5">
+          <div className="shrink-0 border-t border-[var(--ink-line)] bg-[var(--card-bg)] px-4 pt-3.5 pb-[max(1rem,env(safe-area-inset-bottom))] shadow-[0_-8px_24px_-12px_rgba(0,0,0,0.18)] sm:px-5">
             <button
               type="submit"
               form="quick-cod-form"

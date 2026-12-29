@@ -12,6 +12,7 @@ import {
   Home,
   LayoutGrid,
   Loader2,
+  Lock,
   Mail,
   MapPin,
   PackageSearch,
@@ -132,9 +133,41 @@ function safeDecode(seg: string): string {
   }
 }
 
+const STOREFRONT_CACHE_KEY = 'martdubai_sf_cache_v1';
+
+function readCachedStorefront(): StorefrontPayload | null {
+  try {
+    const raw = localStorage.getItem(STOREFRONT_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as StorefrontPayload;
+    if (!parsed || !parsed.settings || !Array.isArray(parsed.products) || !Array.isArray(parsed.categories)) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedStorefront(payload: StorefrontPayload): void {
+  try {
+    const raw = JSON.stringify(payload);
+    // Skip caching if oversized (e.g. many inline base64 images) to avoid blocking or quota errors
+    if (raw.length <= 1_800_000) {
+      localStorage.setItem(STOREFRONT_CACHE_KEY, raw);
+    }
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 export default function App() {
-  const [data, setData] = useState<StorefrontPayload | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialCachedRef = useRef<StorefrontPayload | null | undefined>(undefined);
+  if (initialCachedRef.current === undefined) {
+    initialCachedRef.current = readCachedStorefront();
+  }
+  const [data, setData] = useState<StorefrontPayload | null>(initialCachedRef.current);
+  const [loading, setLoading] = useState<boolean>(!initialCachedRef.current);
   const [error, setError] = useState<string | null>(null);
 
   const [view, setView] = useState<'home' | 'products' | 'categories' | 'product' | 'admin'>(() => {
@@ -395,6 +428,7 @@ export default function App() {
         // Ignore storage errors
       }
       setData(res);
+      writeCachedStorefront(res);
       const nextTheme = getThemeById(res.settings.activeThemeId);
       document.documentElement.dataset.theme = nextTheme.id;
       syncThemeFavicon(nextTheme.id);
@@ -417,7 +451,10 @@ export default function App() {
           // fall through to error state below
         }
       }
-      setError(err instanceof Error ? err.message : 'Unable to load store.');
+      // Keep cached storefront visible if a background refresh fails transiently
+      if (!readCachedStorefront()) {
+        setError(err instanceof Error ? err.message : 'Unable to load store.');
+      }
     } finally {
       setLoading(false);
     }
@@ -726,8 +763,30 @@ export default function App() {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#F4F6FA] text-[#0A0A0A]">
-        <Loader2 className="h-8 w-8 animate-spin text-[#F5B400]" />
+      <div className="min-h-screen bg-[var(--bg,#F4F6FA)] text-[var(--ink,#0A0A0A)]">
+        <div className="h-9 w-full bg-[var(--header-solid,#0A0A0A)]" />
+        <div className="border-b border-black/10 bg-white/90">
+          <div className="mx-auto flex h-14 max-w-[1440px] items-center justify-between gap-4 px-3 sm:h-16 sm:px-6">
+            <div className="h-6 w-36 animate-pulse rounded-lg bg-slate-200" />
+            <div className="hidden h-9 flex-1 max-w-md animate-pulse rounded-full bg-slate-200 md:block" />
+            <div className="flex items-center gap-2">
+              <div className="h-9 w-9 animate-pulse rounded-full bg-slate-200" />
+              <div className="h-9 w-9 animate-pulse rounded-full bg-slate-200" />
+            </div>
+          </div>
+        </div>
+        <div className="mx-auto max-w-[1440px] space-y-6 px-3 py-5 sm:px-6">
+          <div className="h-[260px] w-full animate-pulse rounded-3xl bg-slate-200/80 sm:h-[360px]" />
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 sm:gap-4">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="overflow-hidden rounded-2xl bg-white p-3 shadow-xs">
+                <div className="aspect-square w-full animate-pulse rounded-xl bg-slate-200" />
+                <div className="mt-3 h-4 w-3/4 animate-pulse rounded bg-slate-200" />
+                <div className="mt-2 h-4 w-1/2 animate-pulse rounded bg-slate-200" />
+              </div>
+            ))}
+          </div>
+        </div>
       </div>
     );
   }
@@ -2571,9 +2630,11 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => navigate('admin')}
-                className="rounded-full bg-[var(--accent-bright)] px-3.5 py-1 text-[11px] font-black text-[var(--accent-ink)] transition hover:bg-[var(--accent-hover)]"
+                aria-label={t('admin')}
+                title={t('admin')}
+                className="flex h-7 w-7 items-center justify-center rounded-md text-white/30 transition hover:text-white/60 focus:outline-none focus-visible:text-white/75"
               >
-                {t('admin')}
+                <Lock className="h-3.5 w-3.5" />
               </button>
             </div>
           </div>
