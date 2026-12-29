@@ -417,7 +417,7 @@ service cloud.firestore {
         && d.source == prev.source
         && d.installPage == prev.installPage
         && d.installedAt == prev.installedAt
-        && d.status == 'active'
+        && d.status in ['active', 'uninstalled']
         && d.sessionsCount >= prev.sessionsCount
         && d.sessionsCount <= prev.sessionsCount + 1
         && d.lastSeenAt == request.time

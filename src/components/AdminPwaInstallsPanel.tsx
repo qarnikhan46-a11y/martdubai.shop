@@ -455,11 +455,11 @@ export function AdminPwaInstallsPanel({
         </div>
       </div>
 
-      {/* Honest Browser Limitation Note */}
-      <div className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-600">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-500" />
+      {/* Honest Uninstall Detection Note */}
+      <div className="flex items-start gap-2.5 rounded-xl border border-emerald-200/80 bg-emerald-50/50 px-4 py-3 text-xs text-slate-700">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" />
         <p>
-          <strong>Note:</strong> Mobile browsers do not send a silent uninstall event to websites for privacy reasons. Active installs update automatically every time a user opens your app. Devices silent for <strong>14–30 days</strong> are shown as <em>Inactive</em>, and <strong>30+ days</strong> (or manually marked) appear under <em>Uninstalled / Lost</em>.
+          <strong>Auto Uninstall Detection:</strong> When a user uninstalls the app on Android, Chrome, or Edge and revisits your website in the browser, it is <strong>automatically marked Uninstalled</strong>. If they reinstall, it flips back to <em>Working</em>. Devices silent for <strong>14–30 days</strong> show as <em>Inactive</em>, and <strong>30+ days</strong> without opening are automatically moved to <em>Uninstalled / Lost</em>.
         </p>
       </div>
 
@@ -484,7 +484,7 @@ export function AdminPwaInstallsPanel({
                   tick={{ fontSize: 11, fontWeight: 600, fill: '#334155' }}
                 />
                 <Tooltip
-                  cursor={{ fill: '#F8FAFC' }}
+                  cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }}
                   contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 12 }}
                 />
                 <Bar dataKey="count" radius={[0, 8, 8, 0]} barSize={22}>
@@ -514,7 +514,7 @@ export function AdminPwaInstallsPanel({
                 />
                 <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#64748B' }} />
                 <Tooltip
-                  cursor={{ fill: '#F8FAFC' }}
+                  cursor={{ fill: 'rgba(15, 23, 42, 0.04)' }}
                   contentStyle={{ borderRadius: 12, borderColor: '#E2E8F0', fontSize: 12 }}
                 />
                 <Bar dataKey="count" radius={[8, 8, 0, 0]} barSize={44}>

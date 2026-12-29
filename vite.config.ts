@@ -34,6 +34,13 @@ export default defineConfig(() => {
           orientation: 'portrait',
           start_url: appBase,
           scope: appBase,
+          prefer_related_applications: false,
+          related_applications: [
+            {
+              platform: 'webapp',
+              url: 'https://martdubai.shop/manifest.webmanifest',
+            },
+          ],
           icons: [
             {
               src: `${appBase}pwa-192x192.png`,

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Download, MoreVertical, Share, Smartphone, WifiOff, X } from 'lucide-react';
 import {
+  markPwaUninstalledInFirebase,
   recordPwaInstallCreateInFirebase,
   recordPwaInstallHeartbeatInFirebase,
 } from '../lib/firebaseStore';
@@ -20,7 +21,10 @@ const DISMISS_KEY = 'martdubai_pwa_banner_dismissed_at';
 const DISMISS_COOLDOWN_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
 const INSTALL_ID_KEY = 'martdubai_pwa_install_id';
 const INSTALL_RECORDED_KEY = 'martdubai_pwa_install_recorded';
+const INSTALL_STATUS_KEY = 'martdubai_pwa_status';
+const INSTALLED_AT_KEY = 'martdubai_pwa_installed_at_ms';
 const SESSION_SYNCED_KEY = 'martdubai_pwa_session_synced';
+const UNINSTALL_GRACE_MS = 10_000;
 
 let sharedDeferredPrompt: BeforeInstallPromptEvent | null = null;
 let pendingInstallSource: PwaInstallSource | null = null;
@@ -93,26 +97,68 @@ function normalizeCurrentPage(): string {
   return raw.slice(0, 200);
 }
 
+function setLocalInstallState(status: 'active' | 'uninstalled', recordedAtMs?: number) {
+  try {
+    localStorage.setItem(INSTALL_RECORDED_KEY, '1');
+    localStorage.setItem(INSTALL_STATUS_KEY, status);
+    if (typeof recordedAtMs === 'number') {
+      localStorage.setItem(INSTALLED_AT_KEY, String(recordedAtMs));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+async function reportUninstallIfPreviouslyInstalled(): Promise<void> {
+  if (typeof window === 'undefined' || detectStandalone()) return;
+  let recorded = false;
+  let localStatus = '';
+  let installedAtMs = 0;
+  try {
+    recorded = localStorage.getItem(INSTALL_RECORDED_KEY) === '1';
+    localStatus = localStorage.getItem(INSTALL_STATUS_KEY) || '';
+    installedAtMs = Number(localStorage.getItem(INSTALLED_AT_KEY) || 0);
+  } catch {
+    return;
+  }
+  if (!recorded) return;
+  if (localStatus === 'uninstalled') return;
+  if (installedAtMs > 0 && Date.now() - installedAtMs < UNINSTALL_GRACE_MS) return;
+
+  const installId = getOrCreateInstallId();
+  const ok = await markPwaUninstalledInFirebase(installId, normalizeCurrentPage());
+  if (ok) {
+    setLocalInstallState('uninstalled');
+  }
+}
+
 async function ensureInstallRecordCreated(source: PwaInstallSource, isAppUser: boolean): Promise<void> {
   const installId = getOrCreateInstallId();
   let alreadyRecorded = false;
+  let localStatus = '';
   try {
     alreadyRecorded = localStorage.getItem(INSTALL_RECORDED_KEY) === '1';
+    localStatus = localStorage.getItem(INSTALL_STATUS_KEY) || '';
   } catch {
     alreadyRecorded = false;
   }
+
   if (alreadyRecorded) {
-    if (isAppUser) {
-      await recordPwaInstallHeartbeatInFirebase({
-        installId,
-        lastPage: normalizeCurrentPage(),
-        exitPage: normalizeCurrentPage(),
-        isAppUser: true,
-        incrementSession: false,
-      });
+    const updated = await recordPwaInstallHeartbeatInFirebase({
+      installId,
+      lastPage: normalizeCurrentPage(),
+      exitPage: normalizeCurrentPage(),
+      isAppUser,
+      incrementSession: localStatus === 'uninstalled',
+      status: 'active',
+    });
+    if (updated) {
+      setLocalInstallState('active', Date.now());
+      return;
     }
-    return;
+    // Fallback: record was deleted in Admin or missing — recreate cleanly
   }
+
   const meta = detectInstallMetadata();
   const ok = await recordPwaInstallCreateInFirebase({
     installId,
@@ -124,8 +170,8 @@ async function ensureInstallRecordCreated(source: PwaInstallSource, isAppUser: b
     isAppUser,
   });
   if (ok) {
+    setLocalInstallState('active', Date.now());
     try {
-      localStorage.setItem(INSTALL_RECORDED_KEY, '1');
       sessionStorage.setItem(SESSION_SYNCED_KEY, '1');
     } catch {
       // Ignore storage errors
@@ -138,6 +184,13 @@ if (typeof window !== 'undefined') {
     e.preventDefault();
     sharedDeferredPrompt = e as BeforeInstallPromptEvent;
     notifyPromptListeners();
+    // On Chrome/Edge/Samsung, beforeinstallprompt ONLY fires when the PWA is NOT currently installed.
+    // Wait briefly to avoid false positives during install animation, then mark uninstalled.
+    window.setTimeout(() => {
+      if (!detectStandalone()) {
+        void reportUninstallIfPreviouslyInstalled();
+      }
+    }, 1500);
   });
   window.addEventListener('appinstalled', () => {
     const source: PwaInstallSource = pendingInstallSource || 'browser_prompt';
@@ -260,19 +313,41 @@ export function PwaRouteTracker({ currentPath }: { currentPath: string }) {
 
   useEffect(() => {
     const standalone = detectStandalone();
-    if (!standalone) return;
+
+    // Non-standalone browser tab: verify whether a previously installed PWA was removed
+    if (!standalone) {
+      const checkTimer = window.setTimeout(async () => {
+        if (detectStandalone()) return;
+        const nav = navigator as Navigator & {
+          getInstalledRelatedApps?: () => Promise<Array<{ platform?: string; url?: string }>>;
+        };
+        if (typeof nav.getInstalledRelatedApps === 'function') {
+          try {
+            const apps = await nav.getInstalledRelatedApps();
+            if (Array.isArray(apps) && apps.length === 0) {
+              await reportUninstallIfPreviouslyInstalled();
+            }
+          } catch {
+            // Ignore unsupported/blocked browser API errors
+          }
+        }
+      }, 2200);
+      return () => window.clearTimeout(checkTimer);
+    }
 
     const installId = getOrCreateInstallId();
     let alreadyRecorded = false;
     let sessionSynced = false;
+    let localStatus = '';
     try {
       alreadyRecorded = localStorage.getItem(INSTALL_RECORDED_KEY) === '1';
       sessionSynced = sessionStorage.getItem(SESSION_SYNCED_KEY) === '1';
+      localStatus = localStorage.getItem(INSTALL_STATUS_KEY) || '';
     } catch {
       // Ignore storage errors
     }
 
-    if (!alreadyRecorded) {
+    if (!alreadyRecorded || localStatus === 'uninstalled') {
       void ensureInstallRecordCreated('standalone_open', true);
     } else if (!sessionSynced) {
       try {
@@ -286,6 +361,7 @@ export function PwaRouteTracker({ currentPath }: { currentPath: string }) {
         exitPage: latestPathRef.current,
         isAppUser: true,
         incrementSession: true,
+        status: 'active',
       });
     }
 
@@ -299,6 +375,7 @@ export function PwaRouteTracker({ currentPath }: { currentPath: string }) {
         exitPage,
         isAppUser: true,
         incrementSession: false,
+        status: 'active',
       });
     };
 

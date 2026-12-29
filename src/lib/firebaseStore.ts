@@ -1126,15 +1126,18 @@ export async function recordPwaInstallHeartbeatInFirebase(payload: {
   exitPage?: string;
   isAppUser?: boolean;
   incrementSession?: boolean;
+  status?: 'active' | 'uninstalled';
 }): Promise<boolean> {
   const id = (payload.installId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120);
   if (!id) return false;
   const lastPage = (String(payload.lastPage || '/').trim() || '/').slice(0, 200);
   const exitPage = (String(payload.exitPage || lastPage).trim() || '/').slice(0, 200);
+  const nextStatus: 'active' | 'uninstalled' =
+    payload.status === 'uninstalled' ? 'uninstalled' : 'active';
   const patch: Record<string, unknown> = {
     lastPage,
     exitPage,
-    status: 'active',
+    status: nextStatus,
     lastSeenAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
@@ -1150,6 +1153,20 @@ export async function recordPwaInstallHeartbeatInFirebase(payload: {
   } catch {
     return false;
   }
+}
+
+export async function markPwaUninstalledInFirebase(
+  installId: string,
+  lastPage: string,
+): Promise<boolean> {
+  return recordPwaInstallHeartbeatInFirebase({
+    installId,
+    lastPage,
+    exitPage: lastPage,
+    isAppUser: false,
+    incrementSession: false,
+    status: 'uninstalled',
+  });
 }
 
 function buildCustomersFromOrders(orders: Order[], q = ''): Customer[] {

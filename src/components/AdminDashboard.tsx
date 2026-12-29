@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   Archive,
   ArrowLeft,
   BarChart3,
@@ -81,6 +80,7 @@ import {
 import { AdminAbandonedCheckoutsPanel } from './AdminAbandonedCheckoutsPanel';
 import { AdminDealsPanel } from './AdminDealsPanel';
 import { AdminHomepagePanel } from './AdminHomepagePanel';
+import { AdminOverviewV15 } from './AdminOverviewV15';
 import { AdminPixelsPanel } from './AdminPixelsPanel';
 import { AdminPwaInstallsPanel } from './AdminPwaInstallsPanel';
 import { AdminReviewsPanel } from './AdminReviewsPanel';
@@ -701,32 +701,39 @@ export function AdminDashboard({
   }));
 
   return (
-    <div className="flex min-h-screen bg-[#f6f6f7] text-slate-900">
+    <div className="flex min-h-screen bg-[#F5F6F8] text-slate-900">
       {/* Mobile Sidebar Overlay */}
       {sidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-slate-900/45 lg:hidden"
+          className="fixed inset-0 z-40 bg-black/55 backdrop-blur-[2px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
-      {/* Shopify-inspired Dark Sidebar */}
+      {/* Obsidian Brand Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-[#1a1a1a] text-slate-200 transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-[#0D0D0F] text-slate-200 transition-transform lg:static lg:translate-x-0 ${
           sidebarOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
-        <div className="flex h-16 items-center justify-between border-b border-white/10 px-5">
-          <div>
-            <div className="font-logo text-lg text-white">MART DUBAI Admin</div>
-            <div className="text-[11px] text-slate-400">UAE COD Store</div>
+        <div className="flex h-16 items-center justify-between border-b border-white/8 px-4">
+          <div className="flex items-center gap-2.5">
+            <img
+              src="/icon.svg"
+              alt="MART DUBAI"
+              className="h-9 w-9 shrink-0 rounded-xl shadow-sm"
+            />
+            <div className="min-w-0">
+              <div className="truncate font-logo text-base leading-tight text-white">MART DUBAI</div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-[#FFC107]">Admin Console</div>
+            </div>
           </div>
           <button
             type="button"
             onClick={() => setSidebarOpen(false)}
-            className="rounded p-1 text-slate-400 hover:text-white lg:hidden"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-white/10 hover:text-white lg:hidden"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
@@ -742,10 +749,10 @@ export function AdminDashboard({
                   setTab(item.id);
                   setSidebarOpen(false);
                 }}
-                className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-sm font-medium transition ${
+                className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-[13px] font-medium transition ${
                   active
-                    ? 'bg-[#FFC107] text-[#000000]'
-                    : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                    ? 'bg-[#FFC107] font-bold text-[#0A0A0A] shadow-[0_4px_14px_rgba(255,193,7,0.22)]'
+                    : 'text-slate-300/90 hover:bg-white/8 hover:text-white'
                 }`}
               >
                 <span className="flex items-center gap-2.5">
@@ -753,12 +760,20 @@ export function AdminDashboard({
                   <span className="truncate">{item.label}</span>
                 </span>
                 {item.id === 'orders' && pendingBadge > 0 && (
-                  <span className="rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                  <span
+                    className={`rounded-md px-1.5 py-0.5 tabular-nums text-[10px] font-extrabold ${
+                      active ? 'bg-[#0A0A0A] text-[#FFC107]' : 'bg-[#FFC107] text-[#0A0A0A]'
+                    }`}
+                  >
                     {pendingBadge}
                   </span>
                 )}
                 {item.id === 'visitors' && (
-                  <span className="tabular-nums text-[11px] font-bold text-emerald-400">
+                  <span
+                    className={`tabular-nums text-[11px] font-bold ${
+                      active ? 'text-[#0A0A0A]' : 'text-emerald-400'
+                    }`}
+                  >
                     {visitors?.activeCount ?? 0}
                   </span>
                 )}
@@ -767,11 +782,11 @@ export function AdminDashboard({
           })}
         </nav>
 
-        <div className="space-y-1 border-t border-white/10 p-3">
+        <div className="space-y-1 border-t border-white/8 p-3">
           <button
             type="button"
             onClick={onBackToStore}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-white/8 hover:text-white"
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-300 transition hover:bg-white/8 hover:text-white"
           >
             <ArrowLeft className="h-4 w-4" />
             View Storefront
@@ -779,7 +794,7 @@ export function AdminDashboard({
           <button
             type="button"
             onClick={handleLogout}
-            className="flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium text-slate-300 hover:bg-red-500/20 hover:text-red-200"
+            className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-300 transition hover:bg-rose-500/18 hover:text-rose-200"
           >
             <LogOut className="h-4 w-4" />
             Sign Out
@@ -789,34 +804,40 @@ export function AdminDashboard({
 
       {/* Main Content */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200 bg-white px-4 sm:px-6">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-sm sm:px-6">
           <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => setSidebarOpen(true)}
-              className="rounded-lg border border-slate-200 p-2 lg:hidden"
+              className="rounded-xl border border-slate-200 p-2 text-slate-700 hover:bg-slate-50 lg:hidden"
             >
-              <Menu className="h-5 w-5" />
+              <Menu className="h-4 w-4" />
             </button>
-            <span className="text-sm font-semibold text-slate-900">
-              {NAV_ITEMS.find((n) => n.id === tab)?.label}
-            </span>
+            <div className="flex items-center gap-2 text-sm">
+              <span className="hidden text-xs font-medium text-slate-400 sm:inline">Admin</span>
+              <span className="hidden text-xs text-slate-300 sm:inline">/</span>
+              <span className="font-bold text-slate-900">
+                {NAV_ITEMS.find((n) => n.id === tab)?.label}
+              </span>
+            </div>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={fetchAll}
               disabled={loadingData}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loadingData ? 'animate-spin' : ''}`} />
               Refresh
             </button>
-            <span className="hidden text-xs font-medium text-slate-500 sm:inline">{admin.email}</span>
+            <span className="hidden rounded-xl bg-[#F5F6F8] px-3 py-1.5 text-xs font-semibold text-slate-600 sm:inline">
+              {admin.email}
+            </span>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 sm:p-6">
+        <main className="mx-auto w-full max-w-[1440px] flex-1 p-4 sm:p-6">
           {products.length === 0 && !loadingData && (
             <div className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
               <div>
@@ -838,134 +859,23 @@ export function AdminDashboard({
           )}
           {/* 1. OVERVIEW */}
           {tab === 'overview' && (
-            <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-                {[
-                  { label: 'Total Sales (30d)', value: formatAEDFull(analytics?.totalSalesFils || 0) },
-                  { label: 'Total Orders', value: String(analytics?.totalOrders || 0) },
-                  { label: 'Pending Orders', value: String(analytics?.pendingOrders || 0) },
-                  { label: 'Live Visitors Now', value: String(visitors?.activeCount || 0) },
-                ].map((kpi) => (
-                  <div key={kpi.label} className="min-w-0 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
-                    <div className="truncate text-[11px] font-medium text-slate-500 sm:text-xs">{kpi.label}</div>
-                    <div className="mt-1.5 truncate tabular-nums text-lg font-bold text-slate-900 sm:text-2xl">{kpi.value}</div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-                <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 lg:col-span-8">
-                  <h3 className="mb-4 text-sm font-bold text-slate-900">Revenue Over Time ({getActiveCurrencyLabel()})</h3>
-                  {revenueChartData.length === 0 ? (
-                    <div className="flex h-60 items-center justify-center text-sm text-slate-400">
-                      No orders recorded in this period yet. Real sales appear here automatically.
-                    </div>
-                  ) : (
-                    <div className="h-64 w-full min-w-0">
-                      <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                        <AreaChart data={revenueChartData}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                          <XAxis dataKey="date" tick={{ fontSize: 12 }} />
-                          <YAxis tick={{ fontSize: 12 }} />
-                          <Tooltip />
-                          <Area type="monotone" dataKey="AED" stroke="#008060" fill="#008060" fillOpacity={0.14} strokeWidth={2} />
-                        </AreaChart>
-                      </ResponsiveContainer>
-                    </div>
-                  )}
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-white p-5 lg:col-span-4">
-                  <div className="mb-3 flex items-center justify-between">
-                    <h3 className="text-sm font-bold text-slate-900">Recent Orders</h3>
-                    <button type="button" onClick={() => setTab('orders')} className="text-xs font-semibold text-[#008060] hover:underline">
-                      View all
-                    </button>
-                  </div>
-                  <div className="space-y-3">
-                    {orders.slice(0, 6).map((o) => (
-                      <button
-                        key={o.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedOrder(o);
-                          setOrderNoteDraft(o.notes || '');
-                          setTab('orders');
-                        }}
-                        className="flex w-full items-center justify-between rounded-lg border border-slate-100 p-2.5 text-left hover:bg-slate-50"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-mono text-xs font-bold text-slate-900">{o.orderNumber}</div>
-                          <div className="truncate text-xs text-slate-500">{o.customerName}</div>
-                        </div>
-                        <div className="text-right">
-                          <div className="tabular-nums text-xs font-bold">{formatAEDFull(o.totalFils)}</div>
-                          <span className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-bold ${STATUS_BADGE[o.status]}`}>
-                            {o.status}
-                          </span>
-                        </div>
-                      </button>
-                    ))}
-                    {orders.length === 0 && <p className="py-6 text-center text-xs text-slate-400">No orders yet.</p>}
-                  </div>
-                </div>
-              </div>
-
-              {/* Low-Stock Alert Card */}
-              <div className="rounded-xl border border-slate-200 bg-white p-5">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className={`flex h-7 w-7 items-center justify-center rounded-lg ${
-                        lowStockProducts.length > 0
-                          ? 'bg-amber-100 text-amber-700'
-                          : 'bg-emerald-100 text-emerald-700'
-                      }`}
-                    >
-                      <AlertTriangle className="h-4 w-4" />
-                    </span>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      Low Stock Alerts ({lowStockProducts.length})
-                    </h3>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setTab('products')}
-                    className="text-xs font-semibold text-[#008060] hover:underline"
-                  >
-                    Manage Stock
-                  </button>
-                </div>
-                {lowStockProducts.length === 0 ? (
-                  <p className="text-xs text-slate-500">
-                    All tracked products have healthy stock levels (more than 5 units).
-                  </p>
-                ) : (
-                  <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {lowStockProducts.slice(0, 6).map((p) => (
-                      <div
-                        key={p.id}
-                        className="flex items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/50 px-3 py-2"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-bold text-slate-900">{p.title}</div>
-                          <div className="text-[11px] font-semibold text-amber-800">
-                            {p.stockQty === 0 ? 'Out of stock' : `Only ${p.stockQty} left`}
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setTab('products')}
-                          className="shrink-0 rounded-md border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                        >
-                          Edit
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+            <AdminOverviewV15
+              adminEmail={admin.email}
+              analytics={analytics}
+              orders={orders}
+              products={products}
+              visitors={visitors}
+              lowStockProducts={lowStockProducts}
+              pendingBadge={pendingBadge}
+              revenueChartData={revenueChartData}
+              onNavigate={(nextTab) => setTab(nextTab)}
+              onSelectOrder={(o) => {
+                setSelectedOrder(o);
+                setOrderNoteDraft(o.notes || '');
+                setTab('orders');
+              }}
+              onBackToStore={onBackToStore}
+            />
           )}
 
           {/* 2. ORDERS */}
