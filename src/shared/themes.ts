@@ -170,21 +170,16 @@ export function getThemeById(id?: string | null): StoreThemeDefinition {
   return found || STORE_THEMES[0];
 }
 
-export function buildThemeFaviconDataUrl(id?: string | null): string {
-  const theme = getThemeById(id);
-  const bg = theme.swatches.header;
-  const ring = theme.swatches.accent;
-  const icon = theme.id === 'gold-obsidian' ? theme.swatches.accent : theme.swatches.secondary;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="${bg}"/><rect x="2" y="2" width="60" height="60" rx="14" fill="none" stroke="${ring}" stroke-opacity="0.65" stroke-width="2.5"/><g transform="translate(14 14) scale(1.2)" fill="none" stroke="${icon}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M7.5 2.5 3.75 7.5v17.5a2.5 2.5 0 0 0 2.5 2.5h17.5a2.5 2.5 0 0 0 2.5-2.5V7.5L22.5 2.5Z"/><path d="M3.75 7.5h22.5"/><path d="M20 12.5a5 5 0 0 1-10 0"/></g></svg>`;
+export function buildThemeFaviconDataUrl(_id?: string | null): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="y" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FFD54F"/><stop offset="55%" stop-color="#FFC107"/><stop offset="100%" stop-color="#F5A623"/></linearGradient></defs><rect width="64" height="64" rx="16" fill="url(#y)"/><path d="M19 22h26c1.9 0 3.4 1.5 3.6 3.4l2.1 21.8c.2 2.2-1.5 4.3-3.8 4.3H17.1c-2.3 0-4-2.1-3.8-4.3l2.1-21.8c.2-1.9 1.7-3.4 3.6-3.4Z" fill="#0A0A0A"/><path d="M23 22v-3.5a9 9 0 0 1 18 0V22" fill="none" stroke="#0A0A0A" stroke-width="4.2" stroke-linecap="round"/><path d="M24 31.5a8 8 0 0 0 16 0" fill="none" stroke="#FFD54F" stroke-width="3.4" stroke-linecap="round"/><path d="M32 39.2 34.4 42 32 44.8 29.6 42Z" fill="#FFD54F"/></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 export function syncThemeFavicon(id?: string | null): void {
   if (typeof document === 'undefined') return;
-  const theme = getThemeById(id);
-  const href = buildThemeFaviconDataUrl(theme.id);
+  const href = buildThemeFaviconDataUrl(id);
 
-  // Update all existing icon / shortcut icon links so every browser picks up the new color immediately
+  // Update all existing icon / shortcut icon links so every browser picks up the yellow brand icon
   const existingLinks = Array.from(
     document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"]'),
   );
@@ -201,13 +196,13 @@ export function syncThemeFavicon(id?: string | null): void {
     }
   }
 
-  // Update mobile browser chrome theme-color
+  // Keep mobile browser chrome theme-color aligned with the golden yellow brand logo
   let metaTheme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
   if (!metaTheme) {
     metaTheme = document.createElement('meta');
     metaTheme.name = 'theme-color';
     document.head.appendChild(metaTheme);
   }
-  metaTheme.content = theme.swatches.header;
+  metaTheme.content = '#FFC107';
 }
 

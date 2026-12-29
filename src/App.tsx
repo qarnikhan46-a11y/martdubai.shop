@@ -76,7 +76,7 @@ import { getThemeById, syncThemeFavicon, THEME_CACHE_KEY } from './shared/themes
 import { CompareModal, CompareTray } from './components/CompareModal';
 import { OrderTrackingModal } from './components/OrderTrackingModal';
 import { ProductDetailView } from './components/ProductDetailView';
-import { OfflineIndicator, PWAInstallButton } from './components/PWAInstall';
+import { OfflineIndicator, PWAInstallBanner, PWAInstallButton } from './components/PWAInstall';
 import { PriceRangeSlider } from './components/PriceRangeSlider';
 import { QuickCheckoutModal } from './components/QuickCheckoutModal';
 import { QuickViewModal } from './components/QuickViewModal';
@@ -1710,6 +1710,9 @@ export default function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            {/* Compact Yellow Mobile App Install Button */}
+            <PWAInstallButton variant="header" />
+
             {/* Multi-Language Switcher (EN / AR RTL / UR RTL / HI / FR / ES) */}
             <div ref={langMenuRef} className="relative">
               <button
@@ -2624,7 +2627,6 @@ export default function App() {
           <div className="mx-auto flex max-w-[1320px] flex-wrap items-center justify-between gap-3 px-4 py-4 text-xs text-white/60 sm:px-6 lg:px-8">
             <div className="flex flex-wrap items-center gap-3">
               <span>{settings.footerCopyright}</span>
-              <PWAInstallButton variant="footer" />
             </div>
             <div className="flex items-center gap-2">
               <button
@@ -2882,6 +2884,11 @@ export default function App() {
         products={products}
         hidden={checkoutOpen || wishlistOpen || compareOpen || Boolean(quickViewProduct) || trackingOpen || Boolean(policyModalKey)}
         onOpenProduct={(slug) => navigate('product', slug)}
+      />
+
+      {/* Automatic Mobile & Tablet App Install Notification Suggestion */}
+      <PWAInstallBanner
+        hidden={checkoutOpen || wishlistOpen || compareOpen || Boolean(quickViewProduct) || trackingOpen || Boolean(policyModalKey)}
       />
 
         {/* Offline Status Pill */}
