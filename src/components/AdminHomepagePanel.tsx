@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCw,
   Save,
+  Search,
   Star,
   Trash2,
   X,
@@ -79,6 +80,7 @@ export function AdminHomepagePanel({
   token,
   onChanged,
   notify,
+  initialTab = 'banners',
 }: {
   settings: StoreSettings;
   banners: Banner[];
@@ -86,8 +88,10 @@ export function AdminHomepagePanel({
   token: string;
   onChanged: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
+  initialTab?: 'banners' | 'featured' | 'content' | 'social' | 'newsletter';
 }) {
-  const [sectionTab, setSectionTab] = useState<'banners' | 'featured' | 'content' | 'social' | 'newsletter'>('banners');
+  const [sectionTab, setSectionTab] = useState<'banners' | 'featured' | 'content' | 'social' | 'newsletter'>(initialTab);
+  const [spotlightQuery, setSpotlightQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
@@ -735,27 +739,82 @@ export function AdminHomepagePanel({
       {/* 2. LIVE FEATURED SPOTLIGHT PRODUCT */}
       {sectionTab === 'featured' && (() => {
         const chosen = activeProducts.find((p) => String(p.id) === spotlightId);
+        const liveFallback =
+          activeProducts.find((p) => p.id === (settings.featuredProductIds?.[0] ?? 1039)) ||
+          activeProducts.find((p) => p.id === 1039) ||
+          activeProducts[0];
+        const previewProduct = chosen || liveFallback;
+        const q = spotlightQuery.trim().toLowerCase();
+        const filteredSpotProducts = q
+          ? activeProducts.filter((p) =>
+              `${p.title} ${p.sku || ''} ${p.categoryName || ''}`.toLowerCase().includes(q),
+            )
+          : activeProducts;
+
         return (
           <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-            <div>
-              <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
-                <Star className="h-4 w-4 fill-current text-[#FFC107]" />
-                Homepage Spotlight Product
-              </h3>
-              <p className="text-xs text-slate-500">
-                Select the single hero product showcased in the large spotlight card on your homepage.
-              </p>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-base font-bold text-slate-900">
+                  <Star className="h-4 w-4 fill-current text-[#FFC107]" />
+                  Homepage Spotlight Product
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Choose which product appears in the main featured spotlight section on your homepage. Changes go live immediately after saving.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={saveSpotlightProduct}
+                className="inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-[#0A0A0A] px-5 text-xs font-bold text-[#FFC107] hover:bg-black/85 disabled:opacity-50 sm:text-sm"
+              >
+                {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save Spotlight Product
+              </button>
             </div>
 
-            <div className="max-w-xl rounded-xl border border-slate-200 bg-slate-50 p-4">
+            {previewProduct && (
+              <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[#FFC107]/45 bg-amber-50/60 p-3.5">
+                {previewProduct.images[0]?.url && (
+                  <img
+                    src={previewProduct.images[0].url}
+                    alt={previewProduct.title}
+                    className="h-14 w-14 shrink-0 rounded-lg object-cover ring-1 ring-black/10"
+                    referrerPolicy="no-referrer"
+                  />
+                )}
+                <div className="min-w-0 flex-1">
+                  <span className="inline-flex rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-[#FFC107]">
+                    {chosen ? 'Selected for Homepage' : 'Auto-Fallback (Default)'}
+                  </span>
+                  <p className="mt-1 truncate text-sm font-bold text-slate-900">{previewProduct.title}</p>
+                  <p className="text-xs font-semibold text-slate-600">
+                    {formatAED(previewProduct.effectivePriceFils)}
+                    {previewProduct.categoryName ? ` · ${previewProduct.categoryName}` : ''}
+                  </p>
+                </div>
+                {chosen && (
+                  <button
+                    type="button"
+                    onClick={() => setSpotlightId('')}
+                    className="rounded-lg border border-red-200 bg-white px-3 py-1.5 text-xs font-semibold text-red-600 hover:bg-red-50"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <label className="block text-xs font-bold text-slate-800">
-                Spotlight Product
+                Quick Dropdown
                 <select
                   value={spotlightId}
                   onChange={(e) => setSpotlightId(e.target.value)}
                   className="mt-1.5 h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900"
                 >
-                  <option value="">— Auto-select first active product —</option>
+                  <option value="">— Auto-select default product —</option>
                   {activeProducts.map((p) => (
                     <option key={p.id} value={String(p.id)}>
                       {p.title} ({formatAED(p.effectivePriceFils)})
@@ -763,39 +822,68 @@ export function AdminHomepagePanel({
                   ))}
                 </select>
               </label>
-              {chosen && (
-                <div className="mt-3 flex items-center gap-3 rounded-lg border border-slate-200 bg-white p-2.5 shadow-xs">
-                  {chosen.images[0]?.url && (
-                    <img
-                      src={chosen.images[0].url}
-                      alt={chosen.title}
-                      className="h-12 w-12 rounded-lg object-cover"
-                    />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-xs font-bold text-slate-900">{chosen.title}</p>
-                    <p className="text-xs font-semibold text-slate-600">{formatAED(chosen.effectivePriceFils)}</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setSpotlightId('')}
-                    className="text-xs font-semibold text-red-600 hover:underline"
-                  >
-                    Clear
-                  </button>
+
+              <label className="block text-xs font-bold text-slate-800">
+                Search Products
+                <div className="relative mt-1.5">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    value={spotlightQuery}
+                    onChange={(e) => setSpotlightQuery(e.target.value)}
+                    placeholder="Search by title, SKU, or category..."
+                    className="h-10 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-sm font-normal text-slate-900"
+                  />
+                </div>
+              </label>
+            </div>
+
+            <div className="max-h-[340px] overflow-y-auto rounded-xl border border-slate-200 bg-slate-50 p-3">
+              {filteredSpotProducts.length === 0 ? (
+                <p className="py-8 text-center text-xs text-slate-500">No active products match your search.</p>
+              ) : (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                  {filteredSpotProducts.map((p) => {
+                    const isPicked = String(p.id) === spotlightId;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setSpotlightId(String(p.id))}
+                        className={`flex items-center gap-2.5 rounded-lg border p-2 text-left transition ${
+                          isPicked
+                            ? 'border-[#0A0A0A] bg-white ring-2 ring-[#FFC107]'
+                            : 'border-slate-200 bg-white hover:border-slate-400'
+                        }`}
+                      >
+                        {p.images[0]?.url ? (
+                          <img
+                            src={p.images[0].url}
+                            alt={p.title}
+                            className="h-11 w-11 shrink-0 rounded-md object-cover bg-slate-100"
+                            referrerPolicy="no-referrer"
+                          />
+                        ) : (
+                          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-slate-100 text-[10px] font-bold text-slate-400">
+                            Img
+                          </div>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xs font-bold text-slate-900">{p.title}</p>
+                          <p className="truncate text-[11px] font-semibold text-slate-500">
+                            {formatAED(p.effectivePriceFils)}
+                          </p>
+                        </div>
+                        {isPicked && (
+                          <span className="shrink-0 rounded-full bg-[#FFC107] px-2 py-0.5 text-[10px] font-black text-[#0A0A0A]">
+                            Picked
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              disabled={saving}
-              onClick={saveSpotlightProduct}
-              className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#0A0A0A] px-5 text-sm font-bold text-[#FFC107] hover:bg-black/85 disabled:opacity-50"
-            >
-              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-              Save Spotlight Product
-            </button>
           </div>
         );
       })()}

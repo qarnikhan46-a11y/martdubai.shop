@@ -191,15 +191,24 @@ service cloud.firestore {
       return d.keys().hasAll(['id', 'code', 'type', 'value', 'isActive', 'updatedAt'])
         && d.keys().hasOnly([
           'id', 'code', 'type', 'value', 'minOrderFils', 'maxDiscountFils',
+          'tierStepFils', 'tierBonusFils', 'isComebackCoupon',
+          'customerName', 'customerPhoneHash', 'sourceOrderNumber', 'whatsappSentAt',
           'expiresAt', 'usageLimit', 'usedCount', 'scope', 'scopeIds',
           'isActive', 'createdAt', 'updatedAt'
         ])
         && d.id is int && d.id >= 1
         && d.code is string && d.code.size() >= 1 && d.code.size() <= 40 && d.code.matches('^[A-Z0-9_\\-]+$')
-        && d.type in ['percent', 'fixed']
+        && d.type in ['percent', 'fixed', 'tiered_comeback']
         && d.value is int && d.value >= 1 && d.value <= 50000000
         && isValidOptInt(d, 'minOrderFils', 0, 50000000)
         && isValidOptInt(d, 'maxDiscountFils', 0, 50000000)
+        && isValidOptInt(d, 'tierStepFils', 100, 50000000)
+        && isValidOptInt(d, 'tierBonusFils', 0, 50000000)
+        && isValidOptBool(d, 'isComebackCoupon')
+        && isValidOptStr(d, 'customerName', 120)
+        && isValidOptStr(d, 'customerPhoneHash', 128)
+        && isValidOptStr(d, 'sourceOrderNumber', 40)
+        && isValidOptStr(d, 'whatsappSentAt', 64)
         && isValidOptStr(d, 'expiresAt', 64)
         && isValidOptInt(d, 'usageLimit', 0, 1000000)
         && isValidOptInt(d, 'usedCount', 0, 1000000)
@@ -473,11 +482,28 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(dealId);
     }
 
-    // Discounts: single-code lookup for checkout; list & write Admin-only
+    // Discounts: single-code lookup for checkout; list/create/delete Admin-only; update allows Admin or atomic +1 redemption
     match /discounts/{discId} {
       allow get: if isValidId(discId);
       allow list: if isAdmin();
-      allow create, update: if isAdmin() && isValidId(discId) && isValidDiscount(incoming());
+      allow create: if isAdmin() && isValidId(discId) && isValidDiscount(incoming());
+      allow update: if isValidId(discId) && isValidDiscount(incoming()) && (
+        isAdmin() || (
+          existing().isActive == true
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['usedCount', 'updatedAt'])
+          && (
+            (!('usedCount' in existing()) && incoming().usedCount == 1)
+            || (('usedCount' in existing()) && incoming().usedCount == existing().usedCount + 1)
+          )
+          && (
+            !('usageLimit' in existing())
+            || existing().usageLimit == null
+            || existing().usageLimit == 0
+            || incoming().usedCount <= existing().usageLimit
+          )
+        )
+      );
       allow delete: if isAdmin() && isValidId(discId);
     }
 

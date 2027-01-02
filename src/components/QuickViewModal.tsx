@@ -106,8 +106,8 @@ export function QuickViewModal({
         {/* Image side */}
         <div className="stage-3d-pedestal relative flex aspect-[4/3] items-center justify-center p-6 sm:col-span-5 sm:aspect-auto sm:min-h-[340px]">
           {onSale && (
-            <span className="absolute left-3 top-3 rounded-md bg-[#E11D48] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-              Sale
+            <span className="absolute left-3 top-3 rounded-full bg-[#DC2626] px-2.5 py-0.5 text-[10px] font-bold tracking-tight text-white shadow-xs">
+              {salePct >= 1 ? `${salePct}% off` : 'Sale'}
             </span>
           )}
           {product.images[0]?.url ? (

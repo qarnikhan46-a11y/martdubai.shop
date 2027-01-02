@@ -3,8 +3,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Heart,
   Minus,
@@ -274,150 +272,129 @@ export function ProductDetailView({
 
       {/* Main Spotlight 2-Column Layout matching reference design in Royal Purple */}
       <div className="grid grid-cols-1 gap-8 rounded-[28px] bg-white p-4 shadow-[0_18px_45px_-28px_rgba(0,0,0,0.28)] ring-1 ring-[#F5B400]/10 sm:p-7 lg:grid-cols-12 lg:items-start lg:gap-10 lg:p-9">
-        {/* LEFT COLUMN: Large Square Gallery + Inner Arrows + Thumbnails */}
+        {/* LEFT COLUMN: Gallery (Left vertical thumbnails on mobile/tablet, bottom 4-col grid on desktop) */}
         <div className="lg:col-span-6">
           <div
-            ref={galleryRef}
-            onMouseEnter={(e) => {
-              if (!primaryImg) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
-              const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
-              setZoomOrigin({ x, y });
-              setZoomActive(true);
-            }}
-            onMouseMove={(e) => {
-              if (!primaryImg) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
-              const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
-              setZoomOrigin({ x, y });
-              if (!zoomActive) setZoomActive(true);
-            }}
-            onMouseLeave={() => {
-              setZoomActive(false);
-              setZoomOrigin({ x: 50, y: 50 });
-            }}
-            onTouchStart={(e) => {
-              const t = e.touches[0];
-              if (!t || !primaryImg) return;
-              touchStartX.current = t.clientX;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const x = Math.min(100, Math.max(0, ((t.clientX - rect.left) / rect.width) * 100));
-              const y = Math.min(100, Math.max(0, ((t.clientY - rect.top) / rect.height) * 100));
-              setZoomOrigin({ x, y });
-              setZoomActive(true);
-            }}
-            onTouchMove={(e) => {
-              const t = e.touches[0];
-              if (!t || !primaryImg) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              const x = Math.min(100, Math.max(0, ((t.clientX - rect.left) / rect.width) * 100));
-              const y = Math.min(100, Math.max(0, ((t.clientY - rect.top) / rect.height) * 100));
-              setZoomOrigin({ x, y });
-              if (!zoomActive) setZoomActive(true);
-            }}
-            onTouchEnd={() => {
-              touchStartX.current = null;
-              setZoomActive(false);
-              setZoomOrigin({ x: 50, y: 50 });
-            }}
-            onTouchCancel={() => {
-              touchStartX.current = null;
-              setZoomActive(false);
-              setZoomOrigin({ x: 50, y: 50 });
-            }}
-            className={`relative flex aspect-square touch-none items-center justify-center overflow-hidden rounded-[22px] bg-[#FAF9F6] ring-1 ring-[#F5B400]/10 ${
-              primaryImg ? 'cursor-zoom-in' : ''
-            }`}
+            className={
+              product.images.length > 1
+                ? 'flex flex-row items-start gap-2.5 sm:gap-3 lg:flex-col lg:gap-0'
+                : ''
+            }
           >
-            {onSale && salePct > 0 && (
-              <span className="pointer-events-none absolute left-4 top-4 z-20 rounded-full bg-[#FFC107] px-3 py-1 text-xs font-black text-[#0A0A0A] shadow-sm">
-                -{salePct}%
-              </span>
-            )}
+            <div
+              ref={galleryRef}
+              onMouseEnter={(e) => {
+                if (!primaryImg) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+                const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+                setZoomOrigin({ x, y });
+                setZoomActive(true);
+              }}
+              onMouseMove={(e) => {
+                if (!primaryImg) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100));
+                const y = Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100));
+                setZoomOrigin({ x, y });
+                if (!zoomActive) setZoomActive(true);
+              }}
+              onMouseLeave={() => {
+                setZoomActive(false);
+                setZoomOrigin({ x: 50, y: 50 });
+              }}
+              onTouchStart={(e) => {
+                const t = e.touches[0];
+                if (!t || !primaryImg) return;
+                touchStartX.current = t.clientX;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = Math.min(100, Math.max(0, ((t.clientX - rect.left) / rect.width) * 100));
+                const y = Math.min(100, Math.max(0, ((t.clientY - rect.top) / rect.height) * 100));
+                setZoomOrigin({ x, y });
+                setZoomActive(true);
+              }}
+              onTouchMove={(e) => {
+                const t = e.touches[0];
+                if (!t || !primaryImg) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                const x = Math.min(100, Math.max(0, ((t.clientX - rect.left) / rect.width) * 100));
+                const y = Math.min(100, Math.max(0, ((t.clientY - rect.top) / rect.height) * 100));
+                setZoomOrigin({ x, y });
+                if (!zoomActive) setZoomActive(true);
+              }}
+              onTouchEnd={() => {
+                touchStartX.current = null;
+                setZoomActive(false);
+                setZoomOrigin({ x: 50, y: 50 });
+              }}
+              onTouchCancel={() => {
+                touchStartX.current = null;
+                setZoomActive(false);
+                setZoomOrigin({ x: 50, y: 50 });
+              }}
+              className={`relative order-2 flex aspect-square min-w-0 flex-1 touch-none items-center justify-center overflow-hidden rounded-[20px] bg-[#FAF9F6] ring-1 ring-[#F5B400]/10 sm:rounded-[22px] lg:order-1 lg:w-full ${
+                primaryImg ? 'cursor-zoom-in' : ''
+              }`}
+            >
+              {onSale && salePct > 0 && (
+                <span className="pointer-events-none absolute left-2.5 top-2.5 z-20 rounded-full bg-[#FFC107] px-2.5 py-0.5 text-[11px] font-black text-[#0A0A0A] shadow-sm sm:left-4 sm:top-4 sm:px-3 sm:py-1 sm:text-xs">
+                  -{salePct}%
+                </span>
+              )}
 
-            {primaryImg && (
-              <span className="pointer-events-none absolute bottom-3.5 left-3.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-[#0A0A0A]/75 px-3 py-1 text-[11px] font-semibold text-white backdrop-blur-xs">
-                {zoomActive ? <ZoomOut className="h-3.5 w-3.5" /> : <ZoomIn className="h-3.5 w-3.5" />}
-                <span>{zoomActive ? 'Zooming' : 'Hover / touch to zoom'}</span>
-              </span>
-            )}
+              {primaryImg && (
+                <span className="pointer-events-none absolute bottom-2.5 left-2.5 z-20 inline-flex items-center gap-1 rounded-full bg-[#0A0A0A]/75 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs sm:bottom-3.5 sm:left-3.5 sm:gap-1.5 sm:px-3 sm:py-1 sm:text-[11px]">
+                  {zoomActive ? <ZoomOut className="h-3 w-3 sm:h-3.5 sm:w-3.5" /> : <ZoomIn className="h-3 w-3 sm:h-3.5 sm:w-3.5" />}
+                  <span>{zoomActive ? 'Zooming' : 'Hover / touch to zoom'}</span>
+                </span>
+              )}
 
+              {primaryImg ? (
+                <img
+                  src={primaryImg}
+                  alt={product.images[selectedImage]?.altText || product.title}
+                  style={{
+                    transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
+                    transform: zoomActive ? 'scale(2.35)' : 'scale(1)',
+                  }}
+                  className="h-full w-full select-none object-cover transition-transform duration-150 ease-out will-change-transform"
+                  draggable={false}
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <div className="flex flex-col items-center gap-2 text-sm font-bold text-[#B88400]/60">
+                  <ShoppingBag className="h-10 w-10" />
+                  <span>No image</span>
+                </div>
+              )}
+            </div>
+
+            {/* 4+ Rounded Square Thumbnail Strip: Vertical LEFT on mobile/tablet, Horizontal grid below on desktop */}
             {product.images.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous image"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedImage(
-                      (prev) => (prev - 1 + product.images.length) % product.images.length,
-                    );
-                  }}
-                  className="absolute left-3.5 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl bg-white text-[#0A0A0A] shadow-md transition hover:scale-105 hover:bg-[#FAF9F6]"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next image"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setSelectedImage((prev) => (prev + 1) % product.images.length);
-                  }}
-                  className="absolute right-3.5 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl bg-[#FFC107] text-[#0A0A0A] shadow-md transition hover:scale-105 hover:brightness-105"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-              </>
-            )}
-
-            {primaryImg ? (
-              <img
-                src={primaryImg}
-                alt={product.images[selectedImage]?.altText || product.title}
-                style={{
-                  transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
-                  transform: zoomActive ? 'scale(2.35)' : 'scale(1)',
-                }}
-                className="h-full w-full select-none object-cover transition-transform duration-150 ease-out will-change-transform"
-                draggable={false}
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <div className="flex flex-col items-center gap-2 text-sm font-bold text-[#B88400]/60">
-                <ShoppingBag className="h-10 w-10" />
-                <span>No image</span>
+              <div className="no-scrollbar order-1 flex max-h-[calc(100vw-118px)] w-[58px] shrink-0 flex-col gap-2 overflow-y-auto p-1 sm:max-h-[min(560px,calc(100vw-164px))] sm:w-[76px] sm:gap-2.5 lg:order-2 lg:mt-4 lg:grid lg:max-h-none lg:w-full lg:grid-cols-4 lg:gap-3.5 lg:overflow-visible lg:p-0">
+                {product.images.slice(0, 8).map((im, idx) => (
+                  <button
+                    key={im.id ?? idx}
+                    type="button"
+                    onClick={() => setSelectedImage(idx)}
+                    aria-label={`View image ${idx + 1}`}
+                    className={`aspect-square w-full shrink-0 overflow-hidden rounded-[12px] bg-[#FAF9F6] transition sm:rounded-[14px] ${
+                      selectedImage === idx
+                        ? 'ring-2 ring-[#FFC107] ring-offset-2'
+                        : 'opacity-75 ring-1 ring-[#F5B400]/12 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={im.url}
+                      alt={im.altText}
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  </button>
+                ))}
               </div>
             )}
           </div>
-
-          {/* 4+ Rounded Square Thumbnail Strip */}
-          {product.images.length > 1 && (
-            <div className="no-scrollbar mt-4 grid grid-cols-4 gap-3 sm:gap-3.5">
-              {product.images.slice(0, 8).map((im, idx) => (
-                <button
-                  key={im.id ?? idx}
-                  type="button"
-                  onClick={() => setSelectedImage(idx)}
-                  aria-label={`View image ${idx + 1}`}
-                  className={`aspect-square overflow-hidden rounded-[14px] bg-[#FAF9F6] transition ${
-                    selectedImage === idx
-                      ? 'ring-2 ring-[#FFC107] ring-offset-2'
-                      : 'opacity-75 ring-1 ring-[#F5B400]/12 hover:opacity-100'
-                  }`}
-                >
-                  <img
-                    src={im.url}
-                    alt={im.altText}
-                    className="h-full w-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {/* RIGHT COLUMN: Clean Spotlight Info & Controls matching reference */}

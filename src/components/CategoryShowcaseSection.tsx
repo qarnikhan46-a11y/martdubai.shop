@@ -1,4 +1,4 @@
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { useDragScroll } from '../lib/useDragScroll';
 import type { Category, Product } from '../shared/types';
 import { FloatingProductCard } from './FloatingProductCard';
@@ -44,7 +44,7 @@ function ScrollableCategoryRow({
   onToggleCompare,
   onViewCategory,
 }: ScrollableCategoryRowProps) {
-  const { ref, isDragging, scrollByAmount, dragHandlers } = useDragScroll<HTMLDivElement>();
+  const { ref, isDragging, dragHandlers } = useDragScroll<HTMLDivElement>();
 
   return (
     <section className="mx-auto w-full max-w-[1320px] px-4 sm:px-6">
@@ -72,17 +72,8 @@ function ScrollableCategoryRow({
         </div>
       </div>
 
-      {/* Single-Row Horizontal Scrollable Strip (Touch Swipe + Mouse Drag + Desktop Arrows) */}
+      {/* Single-Row Horizontal Scrollable Strip (Touch Swipe + Mouse Drag) */}
       <div className="relative">
-        <button
-          type="button"
-          onClick={() => scrollByAmount(-560)}
-          aria-label={`Scroll ${category.name} left`}
-          className="absolute -left-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex"
-        >
-          <ChevronLeft className="h-5 w-5" />
-        </button>
-
         <div
           ref={ref}
           {...dragHandlers}
@@ -107,15 +98,6 @@ function ScrollableCategoryRow({
             </div>
           ))}
         </div>
-
-        <button
-          type="button"
-          onClick={() => scrollByAmount(560)}
-          aria-label={`Scroll ${category.name} right`}
-          className="absolute -right-3 top-1/2 z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </button>
       </div>
 
       {/* Theme-Outlined View All Products Pill */}

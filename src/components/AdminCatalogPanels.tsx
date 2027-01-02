@@ -3,12 +3,15 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  Clock,
   Copy,
   Download,
   Edit3,
   ExternalLink,
   FileSpreadsheet,
+  Gift,
   Loader2,
+  MessageCircle,
   Plus,
   RefreshCw,
   Trash2,
@@ -20,6 +23,16 @@ import {
   importProductsFromCsvRows,
   type CsvImportRow,
 } from '../lib/firebaseStore';
+import {
+  buildComebackWhatsAppMessage,
+  buildComebackWhatsAppUrl,
+  computeComebackExpiryIso,
+  computeCouponAnalytics,
+  DEFAULT_COMEBACK_EXPIRY_DAYS,
+  formatComebackRuleSummary,
+  formatShortExpiryDate,
+  getDaysRemaining,
+} from '../shared/comebackCoupon';
 import { getCurrencyByCode, GLOBAL_CURRENCIES } from '../shared/currencies';
 import { ImageDropZone } from './ImageDropZone';
 import {
@@ -29,6 +42,7 @@ import {
   type BundleOffer,
   type Category,
   type DiscountCode,
+  type Order,
   type Product,
   type ProductStatus,
   type StoreSettings,
@@ -1558,19 +1572,23 @@ export function AdminCollectionsPanel({
 }
 
 /* ============================
-   DISCOUNTS / COUPONS
+   DISCOUNTS / COUPONS + COMEBACK ANALYTICS
    ============================ */
 export function AdminDiscountsPanel({
   discounts,
+  orders = [],
   products,
   categories,
+  storeName = 'MART DUBAI.SHOP',
   token,
   onChanged,
   notify,
 }: {
   discounts: DiscountCode[];
+  orders?: Order[];
   products: Product[];
   categories: Category[];
+  storeName?: string;
   token: string;
   onChanged: () => Promise<void>;
   notify: (msg: string, isError?: boolean) => void;
@@ -1578,30 +1596,70 @@ export function AdminDiscountsPanel({
   const empty = {
     id: null,
     code: '',
-    type: 'percent' as 'percent' | 'fixed',
+    type: 'percent' as 'percent' | 'fixed' | 'tiered_comeback',
     value: '10',
     minOrderAed: '0',
     maxDiscountAed: '',
+    tierStepAed: '100',
+    tierBonusAed: '20',
+    expiryDays: String(DEFAULT_COMEBACK_EXPIRY_DAYS),
     expiresAt: '',
     usageLimit: '',
+    customerName: '',
     scope: 'all' as 'all' | 'products' | 'categories',
     scopeIds: [] as number[],
     isActive: true,
   };
   const [form, setForm] = useState<any>(empty);
+  const [filterMode, setFilterMode] = useState<'all' | 'comeback' | 'manual' | 'active' | 'used' | 'expired'>('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
+  const analytics = computeCouponAnalytics(orders, discounts);
+  const orderByNumber = new Map<string, Order>();
+  for (const o of orders) {
+    orderByNumber.set(String(o.orderNumber || '').toUpperCase(), o);
+  }
+
+  const filteredDiscounts = discounts.filter((d) => {
+    const isComeback = Boolean(d.isComebackCoupon || d.type === 'tiered_comeback');
+    const daysLeft = getDaysRemaining(d.expiresAt);
+    const isExpired = daysLeft !== null && daysLeft < 0;
+    const isLimitReached =
+      d.usageLimit !== null &&
+      d.usageLimit !== undefined &&
+      Number(d.usageLimit) > 0 &&
+      Number(d.usedCount || 0) >= Number(d.usageLimit);
+    const isUsed = Number(d.usedCount || 0) > 0 || (analytics.perCoupon[d.code]?.ordersCount || 0) > 0;
+    if (filterMode === 'comeback') return isComeback;
+    if (filterMode === 'manual') return !isComeback;
+    if (filterMode === 'active') return d.isActive && !isExpired && !isLimitReached;
+    if (filterMode === 'used') return isUsed;
+    if (filterMode === 'expired') return isExpired;
+    return true;
+  });
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
+      const isTiered = form.type === 'tiered_comeback';
       const payload = {
         code: form.code.trim().toUpperCase(),
         type: form.type,
-        value: form.type === 'percent' ? Math.round(Number(form.value) || 0) : Math.round((Number(form.value) || 0) * 100),
-        minOrderFils: Math.round((Number(form.minOrderAed) || 0) * 100),
+        value:
+          form.type === 'percent'
+            ? Math.round(Number(form.value) || 0)
+            : Math.round((Number(form.value) || (isTiered ? 20 : 0)) * 100),
+        minOrderFils: Math.round((Number(form.minOrderAed) || (isTiered ? 100 : 0)) * 100),
         maxDiscountFils: form.maxDiscountAed ? Math.round(Number(form.maxDiscountAed) * 100) : null,
-        expiresAt: form.expiresAt || null,
-        usageLimit: form.usageLimit ? Math.round(Number(form.usageLimit)) : null,
+        tierStepFils: isTiered ? Math.round((Number(form.tierStepAed) || 100) * 100) : null,
+        tierBonusFils: isTiered ? Math.round((Number(form.tierBonusAed) || 20) * 100) : null,
+        customerName: isTiered && form.customerName ? String(form.customerName).trim() : null,
+        expiresAt:
+          isTiered && !form.expiresAt
+            ? computeComebackExpiryIso(Number(form.expiryDays) || DEFAULT_COMEBACK_EXPIRY_DAYS)
+            : form.expiresAt || null,
+        usageLimit: form.usageLimit ? Math.round(Number(form.usageLimit)) : isTiered ? 1 : null,
         scope: form.scope,
         scopeIds: form.scope === 'all' ? [] : form.scopeIds,
         isActive: Boolean(form.isActive),
@@ -1620,6 +1678,38 @@ export function AdminDiscountsPanel({
     }
   };
 
+  const handleMarkWhatsAppSent = async (d: DiscountCode) => {
+    try {
+      await apiFetch(`/api/admin/discounts/${d.id}/whatsapp-sent`, { method: 'POST' }, token);
+      await onChanged();
+      notify(`Marked ${d.code} as sent on WhatsApp.`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not mark sent', true);
+    }
+  };
+
+  const handleCopyMessage = async (d: DiscountCode) => {
+    const msg = buildComebackWhatsAppMessage({
+      customerName: d.customerName || 'Valued Customer',
+      code: d.code,
+      expiresAt: d.expiresAt,
+      storeName,
+      storeUrl: 'https://martdubai.shop',
+      minOrderFils: d.minOrderFils,
+      baseDiscountFils: d.value,
+      stepFils: d.tierStepFils,
+      stepBonusFils: d.tierBonusFils,
+    });
+    try {
+      await navigator.clipboard.writeText(msg);
+      setCopiedCode(d.code);
+      window.setTimeout(() => setCopiedCode(null), 1800);
+      notify(`Copied WhatsApp message for ${d.code}.`);
+    } catch {
+      notify('Could not copy message.', true);
+    }
+  };
+
   const handleDelete = async (d: DiscountCode) => {
     try {
       await apiFetch(`/api/admin/discounts/${d.id}`, { method: 'DELETE' }, token);
@@ -1634,59 +1724,211 @@ export function AdminDiscountsPanel({
   return (
     <div className="space-y-5">
       <div>
-        <h2 className="text-xl font-bold text-slate-900">Discounts &amp; Coupons</h2>
-        <p className="text-sm text-slate-500">All coupon rules are strictly validated on the server before applying at checkout.</p>
+        <h2 className="text-xl font-bold text-slate-900">Discounts, Comeback Coupons &amp; Sales Tracking</h2>
+        <p className="text-sm text-slate-500">
+          Each order can generate a unique 7-day single-use comeback coupon (1st product AED 30 off, +AED 20 per extra product, orders above AED 100, Free Delivery). Repeat orders automatically get a fresh name-varied code ready to copy &amp; send.
+        </p>
       </div>
+
+      {/* LIVE COUPON vs DIRECT SALES ANALYTICS */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="rounded-2xl bg-[#0D0D0F] p-4 text-white shadow-sm ring-1 ring-white/10">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-white/60">Working Coupons</div>
+          <div className="mt-1.5 text-2xl font-black tabular-nums text-[#FFC107]">{analytics.workingUnusedCoupons}</div>
+          <div className="mt-1 text-[11px] text-white/70">
+            {analytics.activeCoupons} active · {analytics.usedCoupons} used · {analytics.expiredCoupons} expired
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Sales via Coupons</div>
+          <div className="mt-1.5 text-2xl font-black tabular-nums text-emerald-700">{formatAEDFull(analytics.couponSalesFils)}</div>
+          <div className="mt-1 text-[11px] font-semibold text-slate-500">
+            {analytics.couponOrdersCount} order{analytics.couponOrdersCount === 1 ? '' : 's'} · {analytics.couponSalesSharePct}% of sales
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Direct Sales (No Coupon)</div>
+          <div className="mt-1.5 text-2xl font-black tabular-nums text-slate-900">{formatAEDFull(analytics.directSalesFils)}</div>
+          <div className="mt-1 text-[11px] font-semibold text-slate-500">
+            {analytics.directOrdersCount} order{analytics.directOrdersCount === 1 ? '' : 's'} · {analytics.directSalesSharePct}% of sales
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-amber-200 bg-amber-50/70 p-4 shadow-xs">
+          <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-900">
+            <Gift className="h-3.5 w-3.5" /> Comeback Conversion
+          </div>
+          <div className="mt-1.5 text-2xl font-black tabular-nums text-slate-900">{analytics.comebackRedemptionRate}%</div>
+          <div className="mt-1 text-[11px] font-semibold text-amber-900/80">
+            {analytics.comebackUsed} / {analytics.comebackIssued} redeemed · {analytics.comebackPendingWhatsApp} to send
+          </div>
+        </div>
+      </div>
+
+      {/* Revenue Split Bar */}
+      {(analytics.couponSalesFils + analytics.directSalesFils > 0) && (
+        <div className="rounded-xl border border-slate-200 bg-white p-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+            <span className="text-slate-700">Coupon Sales vs Direct Orders Split</span>
+            <span className="text-slate-500">Total Discount Given: {formatAEDFull(analytics.totalDiscountGivenFils)}</span>
+          </div>
+          <div className="flex h-3 w-full overflow-hidden rounded-full bg-slate-100">
+            <div
+              className="h-full bg-[#FFC107] transition-all"
+              style={{ width: `${analytics.couponSalesSharePct}%` }}
+              title={`Coupon Sales: ${analytics.couponSalesSharePct}%`}
+            />
+            <div
+              className="h-full bg-[#0A0A0A] transition-all"
+              style={{ width: `${analytics.directSalesSharePct}%` }}
+              title={`Direct Sales: ${analytics.directSalesSharePct}%`}
+            />
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-4 text-[11px] font-semibold text-slate-600">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#FFC107]" /> Coupon ({analytics.couponSalesSharePct}%)
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 w-2.5 rounded-full bg-[#0A0A0A]" /> Direct ({analytics.directSalesSharePct}%)
+            </span>
+          </div>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <form onSubmit={handleSave} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-sm lg:col-span-5">
+        <form onSubmit={handleSave} className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 text-sm lg:col-span-4">
           <h3 className="font-bold text-slate-900">{form.id ? 'Edit coupon' : 'Create coupon'}</h3>
           <input
             required
-            placeholder="Code (e.g. UAE15)"
+            placeholder="Code (e.g. UAE15 or ALI-CB7D)"
             value={form.code}
             onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })}
             className="h-10 w-full rounded-lg border border-slate-300 px-3 font-mono font-bold uppercase"
           />
-          <div className="grid grid-cols-2 gap-2">
-            <select
-              value={form.type}
-              onChange={(e) => setForm({ ...form, type: e.target.value })}
-              className="h-10 rounded-lg border border-slate-300 px-2"
-            >
-              <option value="percent">Percentage (%)</option>
-              <option value="fixed">Fixed AED</option>
-            </select>
-            <input
-              required
-              type="number"
-              min="1"
-              step={form.type === 'percent' ? '1' : '0.01'}
-              value={form.value}
-              onChange={(e) => setForm({ ...form, value: e.target.value })}
-              placeholder={form.type === 'percent' ? '10%' : 'AED 15'}
-              className="h-10 rounded-lg border border-slate-300 px-3"
-            />
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={form.minOrderAed}
-              onChange={(e) => setForm({ ...form, minOrderAed: e.target.value })}
-              placeholder="Min order (AED)"
-              className="h-10 rounded-lg border border-slate-300 px-3"
-            />
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              value={form.maxDiscountAed}
-              onChange={(e) => setForm({ ...form, maxDiscountAed: e.target.value })}
-              placeholder="Max disc (AED)"
-              className="h-10 rounded-lg border border-slate-300 px-3"
-            />
-          </div>
+          <select
+            value={form.type}
+            onChange={(e) => {
+              const nextType = e.target.value;
+              if (nextType === 'tiered_comeback') {
+                setForm({
+                  ...form,
+                  type: nextType,
+                  value: '30',
+                  minOrderAed: '100',
+                  tierStepAed: '100',
+                  tierBonusAed: '20',
+                  expiryDays: '7',
+                  usageLimit: '1',
+                });
+              } else {
+                setForm({ ...form, type: nextType });
+              }
+            }}
+            className="h-10 w-full rounded-lg border border-slate-300 px-2.5 font-semibold"
+          >
+            <option value="percent">Percentage (%)</option>
+            <option value="fixed">Fixed Price (AED)</option>
+            <option value="tiered_comeback">Comeback Offer (AED 30 1st + AED 20/extra + Free Delivery)</option>
+          </select>
+
+          {form.type === 'tiered_comeback' ? (
+            <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs">
+              <p className="font-bold text-amber-950">
+                1st prod → AED {form.value || 30} off · +AED {form.tierBonusAed || 20}/extra prod · Min AED {form.minOrderAed || 100}+ · Free Delivery
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="font-semibold text-slate-700">
+                  Min Order (AED)
+                  <input
+                    type="number"
+                    min="1"
+                    value={form.minOrderAed}
+                    onChange={(e) => setForm({ ...form, minOrderAed: e.target.value })}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5"
+                  />
+                </label>
+                <label className="font-semibold text-slate-700">
+                  1st Product Off (AED)
+                  <input
+                    type="number"
+                    min="1"
+                    value={form.value}
+                    onChange={(e) => setForm({ ...form, value: e.target.value })}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5"
+                  />
+                </label>
+                <label className="font-semibold text-slate-700">
+                  Extra Product Off (AED)
+                  <input
+                    type="number"
+                    min="0"
+                    value={form.tierBonusAed}
+                    onChange={(e) => setForm({ ...form, tierBonusAed: e.target.value })}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5"
+                  />
+                </label>
+                <label className="font-semibold text-slate-700">
+                  Max Uses (1 = single)
+                  <input
+                    type="number"
+                    min="1"
+                    value={form.usageLimit || '1'}
+                    onChange={(e) => setForm({ ...form, usageLimit: e.target.value })}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5"
+                  />
+                </label>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="font-semibold text-slate-700">
+                  Expiry (7–10 days)
+                  <select
+                    value={form.expiryDays}
+                    onChange={(e) => setForm({ ...form, expiryDays: e.target.value, expiresAt: '' })}
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2"
+                  >
+                    <option value="7">7 Days (Default)</option>
+                    <option value="8">8 Days</option>
+                    <option value="9">9 Days</option>
+                    <option value="10">10 Days (Max)</option>
+                  </select>
+                </label>
+                <label className="font-semibold text-slate-700">
+                  Customer Name
+                  <input
+                    value={form.customerName}
+                    onChange={(e) => setForm({ ...form, customerName: e.target.value })}
+                    placeholder="Optional"
+                    className="mt-1 h-9 w-full rounded-lg border border-slate-300 bg-white px-2.5"
+                  />
+                </label>
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                required
+                type="number"
+                min="1"
+                step={form.type === 'percent' ? '1' : '0.01'}
+                value={form.value}
+                onChange={(e) => setForm({ ...form, value: e.target.value })}
+                placeholder={form.type === 'percent' ? '10%' : 'AED 20'}
+                className="h-10 rounded-lg border border-slate-300 px-3"
+              />
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                value={form.minOrderAed}
+                onChange={(e) => setForm({ ...form, minOrderAed: e.target.value })}
+                placeholder="Min order (AED)"
+                className="h-10 rounded-lg border border-slate-300 px-3"
+              />
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-2">
             <input
               type="date"
@@ -1699,8 +1941,8 @@ export function AdminDiscountsPanel({
               min="1"
               value={form.usageLimit}
               onChange={(e) => setForm({ ...form, usageLimit: e.target.value })}
-              placeholder="Usage limit"
-              className="h-10 rounded-lg border border-slate-300 px-3"
+              placeholder="Usage limit (1 = once)"
+              className="h-10 rounded-lg border border-slate-300 px-3 text-xs"
             />
           </div>
           <select
@@ -1745,7 +1987,7 @@ export function AdminDiscountsPanel({
             Coupon enabled
           </label>
           <div className="flex gap-2">
-            <button type="submit" className="h-10 flex-1 rounded-lg bg-[#008060] font-semibold text-white hover:bg-[#006e52]">
+            <button type="submit" className="h-10 flex-1 rounded-lg bg-[#0A0A0A] font-bold text-[#FFC107] hover:bg-black/85">
               {form.id ? 'Update coupon' : 'Create coupon'}
             </button>
             {form.id && (
@@ -1756,72 +1998,209 @@ export function AdminDiscountsPanel({
           </div>
         </form>
 
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white lg:col-span-7">
-          <table className="w-full text-left text-sm">
-            <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase text-slate-500">
-              <tr>
-                <th className="px-4 py-3">Code</th>
-                <th className="px-4 py-3">Discount</th>
-                <th className="px-4 py-3">Uses</th>
-                <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {discounts.map((d) => (
-                <tr key={d.id}>
-                  <td className="px-4 py-3 font-mono font-bold text-slate-900">{d.code}</td>
-                  <td className="px-4 py-3">
-                    {d.type === 'percent' ? `${d.value}%` : formatAEDFull(d.value)}
-                    <div className="text-xs text-slate-500 capitalize">Scope: {d.scope}</div>
-                  </td>
-                  <td className="px-4 py-3 tabular-nums text-slate-600">
-                    {d.usedCount}{d.usageLimit ? ` / ${d.usageLimit}` : ''}
-                  </td>
-                  <td className="px-4 py-3">
-                    <span className={`rounded px-2 py-0.5 text-xs font-semibold ${d.isActive ? 'bg-emerald-50 text-emerald-700' : 'bg-slate-100 text-slate-600'}`}>
-                      {d.isActive ? 'Active' : 'Disabled'}
-                    </span>
-                  </td>
-                  <td className="px-4 py-3 text-right">
-                    {confirmDeleteId === d.id ? (
-                      <div className="inline-flex items-center gap-1">
-                        <button type="button" onClick={() => handleDelete(d)} className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white">Confirm</button>
-                        <button type="button" onClick={() => setConfirmDeleteId(null)} className="rounded border px-2 py-1 text-[11px] font-semibold">Cancel</button>
-                      </div>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setForm({
-                              id: d.id,
-                              code: d.code,
-                              type: d.type,
-                              value: d.type === 'percent' ? String(d.value) : (d.value / 100).toFixed(2),
-                              minOrderAed: (d.minOrderFils / 100).toFixed(2),
-                              maxDiscountAed: d.maxDiscountFils ? (d.maxDiscountFils / 100).toFixed(2) : '',
-                              expiresAt: d.expiresAt ? d.expiresAt.slice(0, 10) : '',
-                              usageLimit: d.usageLimit ? String(d.usageLimit) : '',
-                              scope: d.scope,
-                              scopeIds: d.scopeIds,
-                              isActive: d.isActive,
-                            })
-                          }
-                          className="rounded p-1.5 hover:bg-slate-100"
-                        >
-                          <Edit3 className="h-4 w-4 text-slate-600" />
-                        </button>
-                        <button type="button" onClick={() => setConfirmDeleteId(d.id)} className="rounded p-1.5 hover:bg-red-50">
-                          <Trash2 className="h-4 w-4 text-red-600" />
-                        </button>
-                      </>
-                    )}
-                  </td>
+        <div className="space-y-3 lg:col-span-8">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { id: 'all' as const, label: `All (${discounts.length})` },
+              { id: 'comeback' as const, label: `Comeback (${analytics.comebackIssued})` },
+              { id: 'manual' as const, label: `Manual (${Math.max(0, discounts.length - analytics.comebackIssued)})` },
+              { id: 'active' as const, label: `Active (${analytics.activeCoupons})` },
+              { id: 'used' as const, label: `Used (${analytics.usedCoupons})` },
+              { id: 'expired' as const, label: `Expired (${analytics.expiredCoupons})` },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                onClick={() => setFilterMode(pill.id)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                  filterMode === pill.id
+                    ? 'bg-[#0A0A0A] text-[#FFC107]'
+                    : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                }`}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white">
+            <table className="w-full text-left text-xs">
+              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-bold uppercase text-slate-500">
+                <tr>
+                  <th className="px-3.5 py-3">Code / Customer</th>
+                  <th className="px-3.5 py-3">Offer &amp; Expiry</th>
+                  <th className="px-3.5 py-3">Uses / Sales</th>
+                  <th className="px-3.5 py-3">WhatsApp</th>
+                  <th className="px-3.5 py-3 text-right">Actions</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filteredDiscounts.map((d) => {
+                  const isComeback = Boolean(d.isComebackCoupon || d.type === 'tiered_comeback');
+                  const stats = analytics.perCoupon[d.code] || { ordersCount: 0, salesFils: 0, discountGivenFils: 0 };
+                  const daysLeft = getDaysRemaining(d.expiresAt);
+                  const isExpired = daysLeft !== null && daysLeft < 0;
+                  const sourceOrder = d.sourceOrderNumber ? orderByNumber.get(d.sourceOrderNumber.toUpperCase()) : undefined;
+                  const waMsg = buildComebackWhatsAppMessage({
+                    customerName: d.customerName || sourceOrder?.customerName || 'Valued Customer',
+                    code: d.code,
+                    expiresAt: d.expiresAt,
+                    storeName,
+                    storeUrl: 'https://martdubai.shop',
+                    minOrderFils: d.minOrderFils,
+                    baseDiscountFils: d.value,
+                    stepFils: d.tierStepFils,
+                    stepBonusFils: d.tierBonusFils,
+                  });
+                  const waUrl = sourceOrder?.customerPhone ? buildComebackWhatsAppUrl(sourceOrder.customerPhone, waMsg) : '';
+
+                  return (
+                    <tr key={d.id} className="hover:bg-slate-50/60">
+                      <td className="px-3.5 py-3">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-sm font-black text-slate-900">{d.code}</span>
+                          {isComeback && (
+                            <span className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                              Comeback
+                            </span>
+                          )}
+                        </div>
+                        {(d.customerName || d.sourceOrderNumber) && (
+                          <div className="mt-0.5 text-[11px] text-slate-500">
+                            {d.customerName || ''}
+                            {d.sourceOrderNumber ? ` · ${d.sourceOrderNumber}` : ''}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-3">
+                        <div className="font-semibold text-slate-800">
+                          {d.type === 'tiered_comeback'
+                            ? formatComebackRuleSummary(d)
+                            : d.type === 'percent'
+                              ? `${d.value}% off`
+                              : `${formatAEDFull(d.value)} off`}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          {d.expiresAt ? (
+                            <span
+                              className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-bold ${
+                                isExpired
+                                  ? 'bg-red-50 text-red-700'
+                                  : daysLeft !== null && daysLeft <= 2
+                                    ? 'bg-orange-50 text-orange-700'
+                                    : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              <Clock className="h-3 w-3" />
+                              {isExpired
+                                ? 'Expired'
+                                : `${daysLeft}d left (${formatShortExpiryDate(d.expiresAt)})`}
+                            </span>
+                          ) : (
+                            <span className="text-slate-400">No expiry</span>
+                          )}
+                          <span
+                            className={`rounded px-1.5 py-0.5 font-bold ${
+                              !d.isActive
+                                ? 'bg-slate-100 text-slate-500'
+                                : isExpired
+                                  ? 'bg-red-50 text-red-600'
+                                  : 'bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            {!d.isActive ? 'Disabled' : isExpired ? 'Expired' : 'Active'}
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-3.5 py-3 tabular-nums">
+                        <div className="font-bold text-slate-900">
+                          {d.usedCount}{d.usageLimit ? ` / ${d.usageLimit}` : ''} uses
+                        </div>
+                        <div className="mt-0.5 text-[11px] font-semibold text-emerald-700">
+                          {stats.salesFils > 0 ? `${formatAEDFull(stats.salesFils)} (${stats.ordersCount} ord)` : 'No orders yet'}
+                        </div>
+                      </td>
+                      <td className="px-3.5 py-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyMessage(d)}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                          >
+                            {copiedCode === d.code ? <Check className="h-3 w-3 text-emerald-600" /> : <Copy className="h-3 w-3" />}
+                            Copy
+                          </button>
+                          {waUrl && (
+                            <a
+                              href={waUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={() => void handleMarkWhatsAppSent(d)}
+                              className="inline-flex items-center gap-1 rounded-lg bg-[#25D366] px-2.5 py-1.5 text-[11px] font-bold text-white hover:brightness-95"
+                            >
+                              <MessageCircle className="h-3 w-3" />
+                              {d.whatsappSentAt ? 'Resend' : 'Send WA'}
+                            </a>
+                          )}
+                          {d.whatsappSentAt && (
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                              Sent
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="px-3.5 py-3 text-right">
+                        {confirmDeleteId === d.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button type="button" onClick={() => handleDelete(d)} className="rounded bg-red-600 px-2 py-1 text-[11px] font-bold text-white">Confirm</button>
+                            <button type="button" onClick={() => setConfirmDeleteId(null)} className="rounded border px-2 py-1 text-[11px] font-semibold">Cancel</button>
+                          </div>
+                        ) : (
+                          <div className="inline-flex items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setForm({
+                                  id: d.id,
+                                  code: d.code,
+                                  type: d.type,
+                                  value: d.type === 'percent' ? String(d.value) : (d.value / 100).toFixed(2),
+                                  minOrderAed: (d.minOrderFils / 100).toFixed(2),
+                                  maxDiscountAed: d.maxDiscountFils ? (d.maxDiscountFils / 100).toFixed(2) : '',
+                                  tierStepAed: d.tierStepFils ? String(d.tierStepFils / 100) : '100',
+                                  tierBonusAed: d.tierBonusFils !== null && d.tierBonusFils !== undefined ? String(d.tierBonusFils / 100) : '20',
+                                  expiryDays: '7',
+                                  expiresAt: d.expiresAt ? d.expiresAt.slice(0, 10) : '',
+                                  usageLimit: d.usageLimit ? String(d.usageLimit) : '',
+                                  customerName: d.customerName || '',
+                                  scope: d.scope,
+                                  scopeIds: d.scopeIds,
+                                  isActive: d.isActive,
+                                })
+                              }
+                              className="rounded p-1.5 hover:bg-slate-100"
+                            >
+                              <Edit3 className="h-4 w-4 text-slate-600" />
+                            </button>
+                            <button type="button" onClick={() => setConfirmDeleteId(d.id)} className="rounded p-1.5 hover:bg-red-50">
+                              <Trash2 className="h-4 w-4 text-red-600" />
+                            </button>
+                          </div>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {filteredDiscounts.length === 0 && (
+                  <tr>
+                    <td colSpan={5} className="px-4 py-10 text-center text-xs text-slate-400">
+                      No coupons in this filter yet. Mark a customer order as Delivered to auto-generate their 7-day comeback coupon.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
     </div>

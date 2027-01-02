@@ -381,8 +381,8 @@ export interface PwaInstallRecord {
 export interface DiscountCode {
   id: number;
   code: string;
-  type: 'percent' | 'fixed';
-  value: number; // percent (1-100) or fixed fils
+  type: 'percent' | 'fixed' | 'tiered_comeback';
+  value: number; // percent (1-100), fixed fils, or base discount fils at minOrderFils for tiered_comeback
   minOrderFils: number;
   maxDiscountFils: number | null;
   expiresAt: string | null;
@@ -391,6 +391,13 @@ export interface DiscountCode {
   scope: 'all' | 'products' | 'categories';
   scopeIds: number[];
   isActive: boolean;
+  tierStepFils?: number | null;
+  tierBonusFils?: number | null;
+  isComebackCoupon?: boolean;
+  customerName?: string | null;
+  customerPhoneHash?: string | null;
+  sourceOrderNumber?: string | null;
+  whatsappSentAt?: string | null;
   createdAt: string;
 }
 

@@ -57,8 +57,14 @@ import { collection, getDocs, limit, query } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { apiFetch, getAnalyticsLabel } from '../lib/api';
 import { auth, db, googleProvider } from '../lib/firebase';
-import { seedInitialStoreToFirebase } from '../lib/firebaseStore';
+import { invalidateFirebaseReadCache, seedInitialStoreToFirebase } from '../lib/firebaseStore';
 import { getCurrencyByCode } from '../shared/currencies';
+import {
+  buildComebackWhatsAppMessage,
+  computeCouponAnalytics,
+  formatShortExpiryDate,
+  getDaysRemaining,
+} from '../shared/comebackCoupon';
 import {
   formatAEDFull,
   getActiveCurrencyLabel,
@@ -102,6 +108,7 @@ type AdminTab =
   | 'products'
   | 'collections'
   | 'homepage'
+  | 'spotlight'
   | 'sales-popup'
   | 'themes'
   | 'customers'
@@ -123,6 +130,7 @@ const NAV_ITEMS: Array<{ id: AdminTab; label: string; icon: any }> = [
   { id: 'products', label: 'Products', icon: Package },
   { id: 'collections', label: 'Categories', icon: FolderOpen },
   { id: 'homepage', label: 'Banners & Homepage', icon: Sparkles },
+  { id: 'spotlight', label: 'Spotlight Product', icon: Star },
   { id: 'sales-popup', label: 'Sales Popup', icon: Bell },
   { id: 'themes', label: 'Themes (7 Colors)', icon: Palette },
   { id: 'discounts', label: 'Discounts', icon: Tag },
@@ -207,6 +215,11 @@ export function AdminDashboard({
   const [invoiceOrder, setInvoiceOrder] = useState<Order | null>(null);
   const [confirmDeleteOrderId, setConfirmDeleteOrderId] = useState<number | null>(null);
   const [orderNoteDraft, setOrderNoteDraft] = useState('');
+  const [comebackExpiryDays, setComebackExpiryDays] = useState<number>(7);
+  const [comebackBusy, setComebackBusy] = useState(false);
+  const [generatingOrderId, setGeneratingOrderId] = useState<number | null>(null);
+  const [copiedOrderCouponKey, setCopiedOrderCouponKey] = useState<string | null>(null);
+  const [lastComebackCoupon, setLastComebackCoupon] = useState<{ discount: DiscountCode; order: Order } | null>(null);
   const [customerSearch, setCustomerSearch] = useState('');
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
 
@@ -282,17 +295,13 @@ export function AdminDashboard({
         aParams.set('to', customTo);
       }
       const oParams = new URLSearchParams();
-      if (orderStatusFilter !== 'all') oParams.set('status', orderStatusFilter);
-      if (orderSearch.trim()) oParams.set('q', orderSearch.trim());
-      if (orderFrom) oParams.set('from', orderFrom);
-      if (orderTo) oParams.set('to', orderTo);
       if (showArchived) oParams.set('archived', '1');
 
       const results = await Promise.allSettled([
         apiFetch<{ orders: Order[] }>(`/api/admin/orders?${oParams.toString()}`, {}, token),
         apiFetch<{ products: Product[] }>('/api/admin/products', {}, token),
         apiFetch<{ categories: Category[] }>('/api/admin/categories', {}, token),
-        apiFetch<{ customers: Customer[] }>(`/api/admin/customers${customerSearch ? `?q=${encodeURIComponent(customerSearch)}` : ''}`, {}, token),
+        apiFetch<{ customers: Customer[] }>('/api/admin/customers', {}, token),
         apiFetch<{ discounts: DiscountCode[] }>('/api/admin/discounts', {}, token),
         apiFetch<{ bundles: BundleOffer[] }>('/api/admin/bundles', {}, token),
         apiFetch<{ dealSections: DealSection[] }>('/api/admin/deals', {}, token),
@@ -338,7 +347,42 @@ export function AdminDashboard({
     } finally {
       setLoadingData(false);
     }
-  }, [token, analyticsRange, customFrom, customTo, orderStatusFilter, orderSearch, orderFrom, orderTo, showArchived, customerSearch, notify]);
+  }, [token, analyticsRange, customFrom, customTo, showArchived, notify]);
+
+  const orderCouponSummary = useMemo(
+    () => computeCouponAnalytics(orders, discounts),
+    [orders, discounts],
+  );
+
+  const filteredOrders = useMemo(() => {
+    const q = orderSearch.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (orderStatusFilter !== 'all' && o.status !== orderStatusFilter) return false;
+      if (orderFrom && o.createdAt.slice(0, 10) < orderFrom) return false;
+      if (orderTo && o.createdAt.slice(0, 10) > orderTo) return false;
+      if (q) {
+        const hit =
+          o.orderNumber.toLowerCase().includes(q) ||
+          o.customerName.toLowerCase().includes(q) ||
+          o.customerPhone.toLowerCase().includes(q) ||
+          o.deliveryAddress.toLowerCase().includes(q) ||
+          (o.couponCode || '').toLowerCase().includes(q);
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [orders, orderStatusFilter, orderSearch, orderFrom, orderTo]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    if (!q) return customers;
+    return customers.filter(
+      (c) =>
+        c.fullName.toLowerCase().includes(q) ||
+        c.phone.toLowerCase().includes(q) ||
+        (c.address || '').toLowerCase().includes(q),
+    );
+  }, [customers, customerSearch]);
 
   useEffect(() => {
     if (token) {
@@ -481,16 +525,76 @@ export function AdminDashboard({
   const updateOrderStatus = async (orderId: number, status: OrderStatus) => {
     if (!token) return;
     try {
-      const res = await apiFetch<{ order: Order }>(
+      const res = await apiFetch<{
+        order: Order;
+        comebackCoupon?: DiscountCode | null;
+        comebackAlreadyExisted?: boolean;
+      }>(
         `/api/admin/orders/${orderId}/status`,
         { method: 'PATCH', body: JSON.stringify({ status, note: `Updated to ${status}` }) },
         token,
       );
       setSelectedOrder(res.order);
-      notify(`Order updated to ${status}.`);
+      if (res.comebackCoupon) {
+        setLastComebackCoupon({ discount: res.comebackCoupon, order: res.order });
+        notify(
+          res.comebackAlreadyExisted
+            ? `Delivered! Existing comeback coupon ${res.comebackCoupon.code} ready to send.`
+            : `Delivered! Comeback coupon ${res.comebackCoupon.code} (7-day expiry) created — ready to send on WhatsApp!`,
+        );
+      } else {
+        notify(`Order updated to ${status}.`);
+      }
       await fetchAll();
     } catch (err) {
       notify(err instanceof Error ? err.message : 'Could not update status', true);
+    }
+  };
+
+  const generateComebackForOrder = async (order: Order, forceNew = false) => {
+    if (!token) return;
+    setComebackBusy(true);
+    setGeneratingOrderId(order.id);
+    try {
+      const res = await apiFetch<{ discount: DiscountCode; alreadyExisted: boolean }>(
+        '/api/admin/discounts/comeback',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            customerName: order.customerName,
+            customerPhone: order.customerPhone,
+            orderNumber: order.orderNumber,
+            expiryDays: comebackExpiryDays,
+            forceNew,
+          }),
+        },
+        token,
+      );
+      setLastComebackCoupon({ discount: res.discount, order });
+      notify(
+        res.alreadyExisted
+          ? `Order already has coupon ${res.discount.code} ready to copy.`
+          : `Created new coupon ${res.discount.code} (valid ${comebackExpiryDays} days)! Ready to copy & send.`,
+      );
+      await fetchAll();
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Could not create comeback coupon', true);
+    } finally {
+      setComebackBusy(false);
+      setGeneratingOrderId(null);
+    }
+  };
+
+  const copyOrderCouponText = async (text: string, key: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedOrderCouponKey(key);
+      notify(`${label} copied!`);
+      window.setTimeout(() => {
+        setCopiedOrderCouponKey((prev) => (prev === key ? null : prev));
+      }, 2000);
+    } catch {
+      notify('Could not copy automatically — please select and copy the text.', true);
     }
   };
 
@@ -824,7 +928,10 @@ export function AdminDashboard({
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={fetchAll}
+              onClick={() => {
+                invalidateFirebaseReadCache();
+                void fetchAll();
+              }}
               disabled={loadingData}
               className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
             >
@@ -864,6 +971,7 @@ export function AdminDashboard({
               analytics={analytics}
               orders={orders}
               products={products}
+              discounts={discounts}
               visitors={visitors}
               lowStockProducts={lowStockProducts}
               pendingBadge={pendingBadge}
@@ -894,6 +1002,49 @@ export function AdminDashboard({
                   <Download className="h-3.5 w-3.5" />
                   Export CSV
                 </button>
+              </div>
+
+              {/* Compact Coupon vs Direct Sales Strip */}
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                    Sales via Coupon
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="tabular-nums text-lg font-black text-slate-900">
+                      {formatAEDFull(orderCouponSummary.couponSalesFils)}
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-900">
+                      {orderCouponSummary.couponOrdersCount} ord · {orderCouponSummary.couponSalesSharePct}%
+                    </span>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-white px-4 py-3">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Direct Sales (No Coupon)
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="tabular-nums text-lg font-black text-slate-900">
+                      {formatAEDFull(orderCouponSummary.directSalesFils)}
+                    </span>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      {orderCouponSummary.directOrdersCount} ord · {orderCouponSummary.directSalesSharePct}%
+                    </span>
+                  </div>
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-[#0D0D0F] px-4 py-3 text-white">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-white/60">
+                    Discount Given
+                  </div>
+                  <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                    <span className="tabular-nums text-lg font-black text-[#FFC107]">
+                      {formatAEDFull(orderCouponSummary.totalDiscountGivenFils)}
+                    </span>
+                    <span className="text-[11px] font-semibold text-white/70">
+                      {orderCouponSummary.workingUnusedCoupons} working
+                    </span>
+                  </div>
+                </div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white p-3">
@@ -931,39 +1082,134 @@ export function AdminDashboard({
                       <th className="px-4 py-3">Date</th>
                       <th className="px-4 py-3">Total ({getActiveCurrencyLabel()})</th>
                       <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Next-Order Coupon</th>
                       <th className="px-4 py-3 text-right">View</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {orders.map((o) => (
-                      <tr key={o.id} className="hover:bg-slate-50/70">
-                        <td className="px-4 py-3 font-mono font-bold text-slate-900">{o.orderNumber}</td>
-                        <td className="px-4 py-3">
-                          <div className="font-semibold text-slate-900">{o.customerName}</div>
-                          <div className="text-xs text-slate-500">{o.customerPhone}</div>
-                        </td>
-                        <td className="px-4 py-3 text-xs text-slate-600">{new Date(o.createdAt).toLocaleString('en-AE')}</td>
-                        <td className="px-4 py-3 tabular-nums font-bold text-slate-900">{formatAEDFull(o.totalFils)}</td>
-                        <td className="px-4 py-3">
-                          <span className={`inline-block rounded px-2 py-0.5 text-xs font-bold ${STATUS_BADGE[o.status]}`}>{o.status}</span>
-                        </td>
-                        <td className="px-4 py-3 text-right">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedOrder(o);
-                              setOrderNoteDraft(o.notes || '');
-                            }}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-100"
-                          >
-                            <Eye className="h-3.5 w-3.5" /> Open
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {orders.length === 0 && (
+                    {filteredOrders.map((o) => {
+                      const linkedNextCoupon =
+                        (lastComebackCoupon?.order.id === o.id ? lastComebackCoupon.discount : null) ||
+                        discounts.find(
+                          (d) =>
+                            d.sourceOrderNumber &&
+                            d.sourceOrderNumber.toUpperCase() === o.orderNumber.toUpperCase(),
+                        ) ||
+                        null;
+                      const linkedDaysLeft = linkedNextCoupon ? getDaysRemaining(linkedNextCoupon.expiresAt) : null;
+                      const linkedExpired = linkedDaysLeft !== null && linkedDaysLeft < 0;
+                      const linkedWaMsg = linkedNextCoupon
+                        ? buildComebackWhatsAppMessage({
+                            customerName: o.customerName,
+                            code: linkedNextCoupon.code,
+                            expiresAt: linkedNextCoupon.expiresAt,
+                            storeName: settings?.storeName || 'MART DUBAI.SHOP',
+                            storeUrl: 'https://martdubai.shop',
+                            minOrderFils: linkedNextCoupon.minOrderFils,
+                            baseDiscountFils: linkedNextCoupon.value,
+                            stepFils: linkedNextCoupon.tierStepFils,
+                            stepBonusFils: linkedNextCoupon.tierBonusFils,
+                          })
+                        : '';
+                      const rowCopyKey = `row-msg-${o.id}`;
+
+                      return (
+                        <tr key={o.id} className="hover:bg-slate-50/70">
+                          <td className="px-4 py-3 font-mono font-bold text-slate-900">
+                            <div>{o.orderNumber}</div>
+                            {o.couponCode ? (
+                              <span className="mt-0.5 inline-block rounded bg-amber-100 px-1.5 py-0.5 font-sans text-[10px] font-bold text-amber-900">
+                                Used: {o.couponCode}
+                              </span>
+                            ) : (
+                              <span className="mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-sans text-[10px] font-semibold text-slate-500">
+                                Direct
+                              </span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3">
+                            <div className="font-semibold text-slate-900">{o.customerName}</div>
+                            <div className="text-xs text-slate-500">{o.customerPhone}</div>
+                          </td>
+                          <td className="px-4 py-3 text-xs text-slate-600">{new Date(o.createdAt).toLocaleString('en-AE')}</td>
+                          <td className="px-4 py-3 tabular-nums font-bold text-slate-900">{formatAEDFull(o.totalFils)}</td>
+                          <td className="px-4 py-3">
+                            <span className={`inline-block rounded px-2 py-0.5 text-xs font-bold ${STATUS_BADGE[o.status]}`}>{o.status}</span>
+                          </td>
+                          <td className="px-4 py-3">
+                            {linkedNextCoupon ? (
+                              <div className="flex flex-col gap-1">
+                                <div className="flex items-center gap-1.5">
+                                  <span className="rounded bg-[#0A0A0A] px-2 py-0.5 font-mono text-[11px] font-bold text-[#FFC107]">
+                                    {linkedNextCoupon.code}
+                                  </span>
+                                  <span
+                                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                                      linkedNextCoupon.usedCount > 0
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : linkedExpired
+                                          ? 'bg-red-100 text-red-700'
+                                          : 'bg-amber-100 text-amber-900'
+                                    }`}
+                                  >
+                                    {linkedNextCoupon.usedCount > 0
+                                      ? 'Used'
+                                      : linkedExpired
+                                        ? 'Exp'
+                                        : `${linkedDaysLeft ?? 7}d`}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => void copyOrderCouponText(linkedWaMsg, rowCopyKey, 'Message')}
+                                    className="inline-flex items-center gap-1 rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:bg-slate-100"
+                                  >
+                                    {copiedOrderCouponKey === rowCopyKey ? (
+                                      <Check className="h-3 w-3 text-emerald-600" />
+                                    ) : (
+                                      <Copy className="h-3 w-3" />
+                                    )}
+                                    Copy Msg
+                                  </button>
+                                </div>
+                              </div>
+                            ) : o.status !== 'Cancelled' && o.status !== 'Failed' ? (
+                              <button
+                                type="button"
+                                disabled={generatingOrderId === o.id}
+                                onClick={() => void generateComebackForOrder(o, false)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                              >
+                                {generatingOrderId === o.id ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Tag className="h-3 w-3" />
+                                )}
+                                + Coupon
+                              </button>
+                            ) : (
+                              <span className="text-[11px] text-slate-300">—</span>
+                            )}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelectedOrder(o);
+                                setOrderNoteDraft(o.notes || '');
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-semibold hover:bg-slate-100"
+                            >
+                              <Eye className="h-3.5 w-3.5" /> Open
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {filteredOrders.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-4 py-12 text-center text-sm text-slate-400">
+                        <td colSpan={7} className="px-4 py-12 text-center text-sm text-slate-400">
                           No orders match your filters yet.
                         </td>
                       </tr>
@@ -1036,6 +1282,147 @@ export function AdminDashboard({
                           </div>
                         </div>
                       </div>
+
+                      {/* Comeback Coupon Manual Copy & Send Card */}
+                      {(() => {
+                        const existingForOrder =
+                          (lastComebackCoupon?.order.id === selectedOrder.id ? lastComebackCoupon.discount : null) ||
+                          discounts.find(
+                            (d) =>
+                              d.sourceOrderNumber &&
+                              d.sourceOrderNumber.toUpperCase() === selectedOrder.orderNumber.toUpperCase(),
+                          ) ||
+                          null;
+
+                        if (existingForOrder) {
+                          const waMsg = buildComebackWhatsAppMessage({
+                            customerName: selectedOrder.customerName,
+                            code: existingForOrder.code,
+                            expiresAt: existingForOrder.expiresAt,
+                            storeName: settings?.storeName || 'MART DUBAI.SHOP',
+                            storeUrl: 'https://martdubai.shop',
+                            minOrderFils: existingForOrder.minOrderFils,
+                            baseDiscountFils: existingForOrder.value,
+                            stepFils: existingForOrder.tierStepFils,
+                            stepBonusFils: existingForOrder.tierBonusFils,
+                          });
+                          const daysLeft = getDaysRemaining(existingForOrder.expiresAt);
+                          const baseAed = Math.round((existingForOrder.value || 3000) / 100);
+                          const bonusAed = Math.round((existingForOrder.tierBonusFils ?? 2000) / 100);
+                          const minAed = Math.round((existingForOrder.minOrderFils || 10000) / 100);
+                          const msgKey = `modal-msg-${existingForOrder.id}`;
+                          const codeKey = `modal-code-${existingForOrder.id}`;
+
+                          return (
+                            <div className="space-y-3 rounded-xl border border-amber-300 bg-amber-50 p-3.5">
+                              {selectedOrder.couponCode && (
+                                <div className="rounded-lg border border-amber-400/60 bg-white/80 px-3 py-1.5 text-[11px] font-bold text-amber-950">
+                                  Repeat customer: used <span className="font-mono">{selectedOrder.couponCode}</span> on this order — send this fresh varied code for their next order.
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-start justify-between gap-2">
+                                <div>
+                                  <div className="text-[11px] font-bold uppercase tracking-wide text-amber-900">
+                                    Next-Order Comeback Coupon Ready (Manual Send)
+                                  </div>
+                                  <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                                    <span className="font-mono text-base font-black text-[#0A0A0A]">
+                                      {existingForOrder.code}
+                                    </span>
+                                    <span className="rounded bg-[#0A0A0A] px-2 py-0.5 text-[10px] font-bold text-[#FFC107]">
+                                      1st: {baseAed} off · +{bonusAed}/extra · {minAed}+ · Free Delivery
+                                    </span>
+                                  </div>
+                                  <div className="mt-1 text-[11px] font-semibold text-amber-900/80">
+                                    {existingForOrder.expiresAt
+                                      ? daysLeft !== null && daysLeft < 0
+                                        ? 'Expired'
+                                        : `Valid ${daysLeft ?? 7} days (expires ${formatShortExpiryDate(existingForOrder.expiresAt)})`
+                                      : 'Single-use personal offer'}
+                                    {existingForOrder.usedCount > 0 ? ' · ALREADY USED' : ' · Unused (1-time)'}
+                                    {existingForOrder.whatsappSentAt ? ' · Marked Sent' : ''}
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={comebackBusy}
+                                  onClick={() => void generateComebackForOrder(selectedOrder, true)}
+                                  title="Generate another fresh code with a different name variation"
+                                  className="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-400 bg-white px-2.5 text-[11px] font-bold text-amber-950 hover:bg-amber-100 disabled:opacity-50"
+                                >
+                                  {comebackBusy ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+                                  New Code
+                                </button>
+                              </div>
+
+                              <pre className="whitespace-pre-wrap rounded-lg border border-amber-200 bg-white p-3 font-sans text-xs leading-relaxed text-slate-800">
+                                {waMsg}
+                              </pre>
+
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => void copyOrderCouponText(waMsg, msgKey, 'Full message')}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#0A0A0A] px-3.5 text-xs font-bold text-[#FFC107] hover:bg-black/85"
+                                >
+                                  {copiedOrderCouponKey === msgKey ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                                  Copy Message
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void copyOrderCouponText(existingForOrder.code, codeKey, 'Coupon code')}
+                                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                                >
+                                  {copiedOrderCouponKey === codeKey ? <Check className="h-3.5 w-3.5 text-emerald-600" /> : <Copy className="h-3.5 w-3.5" />}
+                                  Copy Code
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        }
+
+                        if (selectedOrder.status !== 'Cancelled' && selectedOrder.status !== 'Failed') {
+                          return (
+                            <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                              {selectedOrder.couponCode && (
+                                <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-[11px] font-bold text-amber-950">
+                                  Customer used <span className="font-mono">{selectedOrder.couponCode}</span> on this order — click Create Coupon to generate a new varied code for their next order.
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <div className="text-xs font-bold text-slate-900">Next-Order Comeback Coupon</div>
+                                  <div className="text-[11px] text-slate-500">
+                                    7-day single-use (1st prod AED 30 off, +AED 20/extra prod, min AED 100+, Free Delivery).
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <select
+                                    value={comebackExpiryDays}
+                                    onChange={(e) => setComebackExpiryDays(Number(e.target.value))}
+                                    className="h-8 rounded-lg border border-slate-300 bg-white px-2 text-xs font-semibold"
+                                  >
+                                    <option value={7}>7 days</option>
+                                    <option value={8}>8 days</option>
+                                    <option value={9}>9 days</option>
+                                    <option value={10}>10 days</option>
+                                  </select>
+                                  <button
+                                    type="button"
+                                    disabled={comebackBusy}
+                                    onClick={() => void generateComebackForOrder(selectedOrder, false)}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#0A0A0A] px-3 text-xs font-bold text-[#FFC107] hover:bg-black/85 disabled:opacity-50"
+                                  >
+                                    {comebackBusy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : null}
+                                    Create Coupon
+                                  </button>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return null;
+                      })()}
 
                       <div>
                         <label className="mb-1 block text-xs font-bold uppercase text-slate-500">Internal Note</label>
@@ -1168,7 +1555,7 @@ export function AdminDashboard({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100">
-                      {customers.map((c) => (
+                      {filteredCustomers.map((c) => (
                         <tr key={c.id}>
                           <td className="px-4 py-3">
                             <span className="font-semibold text-slate-900">{c.fullName}</span>
@@ -1226,7 +1613,16 @@ export function AdminDashboard({
 
           {/* 6. DISCOUNTS */}
           {tab === 'discounts' && (
-            <AdminDiscountsPanel discounts={discounts} products={products} categories={categories} token={token} onChanged={handleChanged} notify={notify} />
+            <AdminDiscountsPanel
+              discounts={discounts}
+              orders={orders}
+              products={products}
+              categories={categories}
+              storeName={settings?.storeName || 'MART DUBAI.SHOP'}
+              token={token}
+              onChanged={handleChanged}
+              notify={notify}
+            />
           )}
 
           {/* 7. BUNDLES */}
@@ -1401,9 +1797,11 @@ export function AdminDashboard({
             </div>
           )}
 
-          {/* HOMEPAGE MANAGER (2 Featured, 3 Banners, Why Us, Story, Journey, Newsletter) */}
-          {tab === 'homepage' && settings && (
+          {/* HOMEPAGE MANAGER & SPOTLIGHT PRODUCT PICKER */}
+          {(tab === 'homepage' || tab === 'spotlight') && settings && (
             <AdminHomepagePanel
+              key={tab}
+              initialTab={tab === 'spotlight' ? 'featured' : 'banners'}
               settings={settings}
               banners={banners}
               products={products}

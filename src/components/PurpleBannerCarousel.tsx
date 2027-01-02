@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   ShoppingCart,
 } from 'lucide-react';
 import type { Banner, Product } from '../shared/types';
@@ -242,7 +240,7 @@ export function PurpleBannerCarousel({ banners = [], onNavigateCta }: PosterBann
               />
 
               {/* Slide Content Container */}
-              <div className="relative z-10 mx-auto flex h-full min-h-[340px] max-w-[1360px] items-center px-5 pb-14 pt-8 sm:min-h-[420px] sm:px-14 sm:pb-16 sm:pt-12 lg:min-h-[500px] lg:px-16">
+              <div className="relative z-10 mx-auto flex h-full min-h-[340px] max-w-[1360px] items-center px-5 pb-14 pt-8 sm:min-h-[420px] sm:px-10 sm:pb-16 sm:pt-12 lg:min-h-[500px] lg:px-12">
                 <div className="max-w-[540px]">
                   <div className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.18em] text-[var(--accent-depth)] sm:text-xs">
                     <span className="inline-block h-1.5 w-1.5 rounded-full bg-[var(--sale)]" />
@@ -291,41 +289,21 @@ export function PurpleBannerCarousel({ banners = [], onNavigateCta }: PosterBann
           );
         })}
 
-        {/* Desktop-only left/right arrows */}
+        {/* Clean Bottom Pagination Pill */}
         {slides.length > 1 && (
-          <>
-            <button
-              type="button"
-              onClick={goPrev}
-              aria-label="Previous banner"
-              className="absolute left-3 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-white/95 text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex lg:left-5 lg:h-11 lg:w-11"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-            <button
-              type="button"
-              onClick={goNext}
-              aria-label="Next banner"
-              className="absolute right-3 top-1/2 z-20 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-white/95 text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex lg:right-5 lg:h-11 lg:w-11"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-
-            {/* Clean Bottom Pagination Pill */}
-            <div className="absolute bottom-3.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/75 px-3.5 py-1.5 backdrop-blur-xs sm:bottom-5">
-              {slides.map((s, idx) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => setIndex(idx)}
-                  aria-label={`Go to slide ${idx + 1}`}
-                  className={`h-2 rounded-full transition-all duration-300 ${
-                    idx === index ? 'w-7 bg-[var(--accent-bright)]' : 'w-2 bg-white/60 hover:bg-white'
-                  }`}
-                />
-              ))}
-            </div>
-          </>
+          <div className="absolute bottom-3.5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full bg-black/75 px-3.5 py-1.5 backdrop-blur-xs sm:bottom-5">
+            {slides.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setIndex(idx)}
+                aria-label={`Go to slide ${idx + 1}`}
+                className={`h-2 rounded-full transition-all duration-300 ${
+                  idx === index ? 'w-7 bg-[var(--accent-bright)]' : 'w-2 bg-white/60 hover:bg-white'
+                }`}
+              />
+            ))}
+          </div>
         )}
       </div>
     </section>

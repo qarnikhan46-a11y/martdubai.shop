@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { ArrowRight, ChevronLeft, ChevronRight } from 'lucide-react';
+import { ArrowRight } from 'lucide-react';
 import { PURPLE_ASSETS } from '../data/homepageAssets';
 import { useDragScroll } from '../lib/useDragScroll';
 import type { Category, CollectionCardConfig } from '../shared/types';
@@ -43,7 +43,7 @@ export function ShopByCollectionSection({
           };
         });
 
-  const { ref, isDragging, isInteracting, scrollByAmount, dragHandlers } =
+  const { ref, isDragging, isInteracting, dragHandlers } =
     useDragScroll<HTMLDivElement>();
 
   // Duplicate list once so auto-scrolling loops seamlessly without jumping
@@ -101,21 +101,10 @@ export function ShopByCollectionSection({
 
         {/* Continuous Auto-Scroll + Touch/Mouse Drag Track */}
         <div className="relative mt-8 sm:mt-11">
-          {items.length > 2 && (
-            <button
-              type="button"
-              onClick={() => scrollByAmount(-320)}
-              aria-label="Scroll collections left"
-              className="absolute left-0 top-[40%] z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex"
-            >
-              <ChevronLeft className="h-5 w-5" />
-            </button>
-          )}
-
           <div
             ref={ref}
             {...dragHandlers}
-            className={`no-scrollbar flex select-none gap-5 overflow-x-auto px-2 pb-2 pt-1 sm:gap-7 sm:px-12 ${
+            className={`no-scrollbar flex select-none gap-5 overflow-x-auto px-2 pb-2 pt-1 sm:gap-7 sm:px-2 ${
               isDragging ? 'cursor-grabbing' : 'cursor-grab'
             }`}
             style={{ WebkitOverflowScrolling: 'touch' }}
@@ -171,17 +160,6 @@ export function ShopByCollectionSection({
               </button>
             ))}
           </div>
-
-          {items.length > 2 && (
-            <button
-              type="button"
-              onClick={() => scrollByAmount(320)}
-              aria-label="Scroll collections right"
-              className="absolute right-0 top-[40%] z-30 hidden h-10 w-10 -translate-y-1/2 items-center justify-center rounded-full border border-black/10 bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-bright)] hover:text-[var(--accent-ink)] sm:flex"
-            >
-              <ChevronRight className="h-5 w-5" />
-            </button>
-          )}
         </div>
       </div>
     </section>

@@ -1,8 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Check,
-  ChevronLeft,
-  ChevronRight,
   Copy,
   Heart,
   Minus,
@@ -41,6 +39,13 @@ export function HomeFeaturedSpotlight({
   const [zoomOrigin, setZoomOrigin] = useState({ x: 50, y: 50 });
   const [copied, setCopied] = useState(false);
 
+  useEffect(() => {
+    setSelectedImage(0);
+    setQty(1);
+    setZoomActive(false);
+    setZoomOrigin({ x: 50, y: 50 });
+  }, [product?.id]);
+
   if (!product) return null;
 
   const images = product.images.length > 0 ? product.images : [];
@@ -75,87 +80,73 @@ export function HomeFeaturedSpotlight({
       className="mx-auto w-full max-w-[1260px] px-4 py-8 sm:px-6 sm:py-12"
     >
       <div className="grid grid-cols-1 gap-8 rounded-[26px] border border-[var(--card-border)] bg-[var(--card-bg)] p-4 shadow-[0_18px_45px_-28px_rgba(0,0,0,0.16)] sm:p-8 lg:grid-cols-12 lg:items-center lg:gap-12 lg:p-10">
-        {/* LEFT — Square Gallery with Prev & Theme Next Arrows + 4 Thumbnails */}
+        {/* LEFT — Square Gallery (Left thumbnails on mobile/tablet, bottom 4-col grid on desktop) */}
         <div className="lg:col-span-6">
           <div
-            onMouseMove={(e) => {
-              if (!primaryImg) return;
-              const rect = e.currentTarget.getBoundingClientRect();
-              setZoomOrigin({
-                x: Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100)),
-                y: Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100)),
-              });
-              setZoomActive(true);
-            }}
-            onMouseLeave={() => {
-              setZoomActive(false);
-              setZoomOrigin({ x: 50, y: 50 });
-            }}
-            className="relative flex aspect-square items-center justify-center overflow-hidden rounded-[22px] bg-[var(--surface-soft)]"
+            className={
+              images.length > 1
+                ? 'flex flex-row items-start gap-2.5 sm:gap-3 lg:flex-col lg:gap-0'
+                : ''
+            }
           >
-            {images.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  aria-label="Previous image"
-                  onClick={() =>
-                    setSelectedImage((prev) => (prev - 1 + images.length) % images.length)
-                  }
-                  className="absolute left-3.5 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl bg-[var(--card-bg)] text-[var(--ink)] shadow-md transition hover:scale-105"
-                >
-                  <ChevronLeft className="h-5 w-5" />
-                </button>
-                <button
-                  type="button"
-                  aria-label="Next image"
-                  onClick={() => setSelectedImage((prev) => (prev + 1) % images.length)}
-                  className="absolute right-3.5 top-1/2 z-20 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl bg-[var(--accent-bright)] text-[var(--accent-ink)] shadow-md transition hover:scale-105 hover:bg-[var(--accent-hover)]"
-                >
-                  <ChevronRight className="h-5 w-5" />
-                </button>
-              </>
-            )}
+            <div
+              onMouseMove={(e) => {
+                if (!primaryImg) return;
+                const rect = e.currentTarget.getBoundingClientRect();
+                setZoomOrigin({
+                  x: Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100)),
+                  y: Math.min(100, Math.max(0, ((e.clientY - rect.top) / rect.height) * 100)),
+                });
+                setZoomActive(true);
+              }}
+              onMouseLeave={() => {
+                setZoomActive(false);
+                setZoomOrigin({ x: 50, y: 50 });
+              }}
+              className="relative order-2 flex aspect-square min-w-0 flex-1 items-center justify-center overflow-hidden rounded-[20px] bg-[var(--surface-soft)] sm:rounded-[22px] lg:order-1 lg:w-full"
+            >
+              {primaryImg ? (
+                <img
+                  src={primaryImg}
+                  alt={product.title}
+                  style={{
+                    transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
+                    transform: zoomActive ? 'scale(2.1)' : 'scale(1)',
+                  }}
+                  onClick={() => onOpenProduct(product.slug)}
+                  className="h-full w-full cursor-zoom-in object-cover transition-transform duration-150 ease-out"
+                  referrerPolicy="no-referrer"
+                />
+              ) : (
+                <ShoppingBag className="h-12 w-12 text-[var(--ink-muted)]" />
+              )}
+            </div>
 
-            {primaryImg ? (
-              <img
-                src={primaryImg}
-                alt={product.title}
-                style={{
-                  transformOrigin: `${zoomOrigin.x}% ${zoomOrigin.y}%`,
-                  transform: zoomActive ? 'scale(2.1)' : 'scale(1)',
-                }}
-                onClick={() => onOpenProduct(product.slug)}
-                className="h-full w-full cursor-zoom-in object-cover transition-transform duration-150 ease-out"
-                referrerPolicy="no-referrer"
-              />
-            ) : (
-              <ShoppingBag className="h-12 w-12 text-[var(--ink-muted)]" />
+            {images.length > 1 && (
+              <div className="no-scrollbar order-1 flex max-h-[calc(100vw-118px)] w-[58px] shrink-0 flex-col gap-2 overflow-y-auto p-1 sm:max-h-[min(560px,calc(100vw-164px))] sm:w-[76px] sm:gap-2.5 lg:order-2 lg:mt-4 lg:grid lg:max-h-none lg:w-full lg:grid-cols-4 lg:gap-3 lg:overflow-visible lg:p-0">
+                {images.slice(0, 4).map((im, idx) => (
+                  <button
+                    key={im.id ?? idx}
+                    type="button"
+                    onClick={() => setSelectedImage(idx)}
+                    aria-label={`View image ${idx + 1}`}
+                    className={`aspect-square w-full shrink-0 overflow-hidden rounded-[12px] bg-[var(--surface-soft)] transition sm:rounded-[14px] ${
+                      selectedImage === idx
+                        ? 'ring-2 ring-[var(--accent-bright)] ring-offset-2'
+                        : 'opacity-75 ring-1 ring-black/10 hover:opacity-100'
+                    }`}
+                  >
+                    <img
+                      src={im.url}
+                      alt={im.altText || product.title}
+                      className="h-full w-full object-cover"
+                      referrerPolicy="no-referrer"
+                    />
+                  </button>
+                ))}
+              </div>
             )}
           </div>
-
-          {images.length > 1 && (
-            <div className="mt-4 grid grid-cols-4 gap-3">
-              {images.slice(0, 4).map((im, idx) => (
-                <button
-                  key={im.id ?? idx}
-                  type="button"
-                  onClick={() => setSelectedImage(idx)}
-                  className={`aspect-square overflow-hidden rounded-[14px] bg-[var(--surface-soft)] transition ${
-                    selectedImage === idx
-                      ? 'ring-2 ring-[var(--accent-bright)] ring-offset-2'
-                      : 'opacity-75 ring-1 ring-black/10 hover:opacity-100'
-                  }`}
-                >
-                  <img
-                    src={im.url}
-                    alt={im.altText || product.title}
-                    className="h-full w-full object-cover"
-                    referrerPolicy="no-referrer"
-                  />
-                </button>
-              ))}
-            </div>
-          )}
         </div>
 
         {/* RIGHT — Clean Spotlight Info */}

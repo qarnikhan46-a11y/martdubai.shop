@@ -12,6 +12,7 @@ import {
   Package,
   ShoppingBag,
   Smartphone,
+  Tag,
   TrendingUp,
   XCircle,
 } from 'lucide-react';
@@ -25,10 +26,12 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
+import { computeCouponAnalytics } from '../shared/comebackCoupon';
 import {
   formatAEDFull,
   getActiveCurrencyLabel,
   type AnalyticsSummary,
+  type DiscountCode,
   type LiveVisitorsSnapshot,
   type Order,
   type Product,
@@ -60,6 +63,7 @@ interface AdminOverviewV15Props {
   analytics: AnalyticsSummary | null;
   orders: Order[];
   products: Product[];
+  discounts?: DiscountCode[];
   visitors: LiveVisitorsSnapshot | null;
   lowStockProducts: Product[];
   pendingBadge: number;
@@ -117,6 +121,7 @@ export function AdminOverviewV15({
   analytics,
   orders,
   products,
+  discounts = [],
   visitors,
   lowStockProducts,
   pendingBadge,
@@ -125,6 +130,7 @@ export function AdminOverviewV15({
   onSelectOrder,
   onBackToStore,
 }: AdminOverviewV15Props) {
+  const couponStats = useMemo(() => computeCouponAnalytics(orders, discounts), [orders, discounts]);
   const [chartMetric, setChartMetric] = useState<'AED' | 'orders'>('AED');
   const [fulfilmentView, setFulfilmentView] = useState<'all' | 'active' | 'delivered'>('all');
   const [activityFilter, setActivityFilter] = useState<'all' | 'orders' | 'stock'>('all');
@@ -726,6 +732,94 @@ export function AdminOverviewV15({
             </div>
           </div>
         </div>
+
+        {/* 3B. COUPON VS DIRECT SALES TRACKING */}
+        <section className="rounded-3xl border border-slate-200/80 bg-white p-5 shadow-[0_1px_3px_rgba(10,10,10,0.03)]">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#FFF8E1] text-[#0A0A0A]">
+                <Tag className="h-4 w-4 text-[#B78103]" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">Coupon Sales vs Direct Sales</h3>
+                <p className="text-[11px] text-slate-500">
+                  {couponStats.workingUnusedCoupons} working · {couponStats.usedCoupons} used · {couponStats.expiredCoupons} expired coupons
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('discounts')}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#0A0A0A] px-3 py-1.5 text-[11px] font-bold text-[#FFC107] transition hover:bg-black/85"
+            >
+              Manage Coupons
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                Sales via Coupon
+              </div>
+              <div className="mt-1 tabular-nums text-xl font-black text-slate-950">
+                {formatAEDFull(couponStats.couponSalesFils)}
+              </div>
+              <div className="mt-0.5 text-[11px] font-semibold text-amber-900/80">
+                {couponStats.couponOrdersCount} {couponStats.couponOrdersCount === 1 ? 'order' : 'orders'} · {couponStats.couponSalesSharePct}% share
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-[#F8F9FB] p-3.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Direct Sales (No Coupon)
+              </div>
+              <div className="mt-1 tabular-nums text-xl font-black text-slate-950">
+                {formatAEDFull(couponStats.directSalesFils)}
+              </div>
+              <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                {couponStats.directOrdersCount} {couponStats.directOrdersCount === 1 ? 'order' : 'orders'} · {couponStats.directSalesSharePct}% share
+              </div>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/80 bg-white p-3.5">
+              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                Total Discount Given
+              </div>
+              <div className="mt-1 tabular-nums text-xl font-black text-emerald-700">
+                {formatAEDFull(couponStats.totalDiscountGivenFils)}
+              </div>
+              <div className="mt-0.5 text-[11px] font-semibold text-slate-500">
+                {couponStats.comebackUsed}/{couponStats.comebackIssued} comeback redeemed ({couponStats.comebackRedemptionRate}%)
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4">
+            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
+              <div
+                className="h-full bg-[#FFC107] transition-all duration-500"
+                style={{ width: `${couponStats.couponSalesSharePct}%` }}
+                title={`Coupon Sales: ${couponStats.couponSalesSharePct}%`}
+              />
+              <div
+                className="h-full bg-[#0A0A0A] transition-all duration-500"
+                style={{ width: `${couponStats.directSalesSharePct}%` }}
+                title={`Direct Sales: ${couponStats.directSalesSharePct}%`}
+              />
+            </div>
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold text-slate-600">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#FFC107]" />
+                With Coupon ({couponStats.couponSalesSharePct}%)
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#0A0A0A]" />
+                Without Coupon ({couponStats.directSalesSharePct}%)
+              </span>
+            </div>
+          </div>
+        </section>
 
         {/* 4. COMPACT RECENT ORDERS TABLE */}
         <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_1px_3px_rgba(10,10,10,0.03)]">

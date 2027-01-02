@@ -73,15 +73,10 @@ import {
   type StoreLanguage,
 } from './shared/i18n';
 import { getThemeById, syncThemeFavicon, THEME_CACHE_KEY } from './shared/themes';
-import { CompareModal, CompareTray } from './components/CompareModal';
-import { OrderTrackingModal } from './components/OrderTrackingModal';
-import { ProductDetailView } from './components/ProductDetailView';
+import { CompareTray } from './components/CompareModal';
 import { OfflineIndicator, PWAInstallBanner, PWAInstallButton, PwaRouteTracker } from './components/PWAInstall';
-import { PriceRangeSlider } from './components/PriceRangeSlider';
-import { QuickCheckoutModal } from './components/QuickCheckoutModal';
-import { QuickViewModal } from './components/QuickViewModal';
+import { CatalogFilterBar, type CatalogSortOption } from './components/CatalogFilterBar';
 import { DealCountdownBadge } from './components/UrgencyBar';
-import { WishlistDrawer } from './components/WishlistDrawer';
 import { PurpleBannerCarousel } from './components/PurpleBannerCarousel';
 import { ShopByCollectionSection } from './components/ShopByCollectionSection';
 import { HomeFeaturedSpotlight } from './components/HomeFeaturedSpotlight';
@@ -93,7 +88,7 @@ import { StoryAndJourneySection } from './components/StoryAndJourneySection';
 import { AnnouncementBar } from './components/AnnouncementBar';
 import { MobileBottomNav } from './components/MobileBottomNav';
 import { NewsletterSection } from './components/NewsletterSection';
-import { PolicyModal, type PolicyKey } from './components/PolicyModal';
+import type { PolicyKey } from './components/PolicyModal';
 import { SalesPopup } from './components/SalesPopup';
 import {
   resolveHomepageContent,
@@ -104,9 +99,30 @@ import {
 const WISHLIST_KEY = 'martdubai_wishlist_v1';
 const RECENT_KEY = 'martdubai_recent_v1';
 
-// Code-split the Shopify-style Admin Dashboard so the storefront stays fast
+// Code-split heavy views and initially-closed modals so the homepage loads fast on mobile
 const AdminDashboard = lazy(() =>
   import('./components/AdminDashboard').then((m) => ({ default: m.AdminDashboard })),
+);
+const ProductDetailView = lazy(() =>
+  import('./components/ProductDetailView').then((m) => ({ default: m.ProductDetailView })),
+);
+const QuickCheckoutModal = lazy(() =>
+  import('./components/QuickCheckoutModal').then((m) => ({ default: m.QuickCheckoutModal })),
+);
+const OrderTrackingModal = lazy(() =>
+  import('./components/OrderTrackingModal').then((m) => ({ default: m.OrderTrackingModal })),
+);
+const CompareModal = lazy(() =>
+  import('./components/CompareModal').then((m) => ({ default: m.CompareModal })),
+);
+const WishlistDrawer = lazy(() =>
+  import('./components/WishlistDrawer').then((m) => ({ default: m.WishlistDrawer })),
+);
+const QuickViewModal = lazy(() =>
+  import('./components/QuickViewModal').then((m) => ({ default: m.QuickViewModal })),
+);
+const PolicyModal = lazy(() =>
+  import('./components/PolicyModal').then((m) => ({ default: m.PolicyModal })),
 );
 
 const BASE_PREFIX = (import.meta.env.BASE_URL || '/').replace(/\/+$/, '');
@@ -194,10 +210,10 @@ export default function App() {
   });
   const [minPriceInput, setMinPriceInput] = useState('');
   const [maxPriceInput, setMaxPriceInput] = useState('');
-  const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc' | 'newest'>('featured');
+  const [sortBy, setSortBy] = useState<CatalogSortOption>('featured');
   const [onlyOnSale, setOnlyOnSale] = useState(false);
   const [onlyInStock, setOnlyInStock] = useState(false);
-  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [catalogViewMode, setCatalogViewMode] = useState<'grid' | 'list'>('grid');
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [trackingOpen, setTrackingOpen] = useState(false);
   const [wishlistOpen, setWishlistOpen] = useState(false);
@@ -297,8 +313,26 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    loadStoreReviews();
+    const timer = window.setTimeout(() => {
+      void loadStoreReviews();
+    }, 1200);
+    return () => window.clearTimeout(timer);
   }, [loadStoreReviews]);
+
+  const ratingStatsByProductId = useMemo(() => {
+    const map = new Map<number, { avg: number; count: number }>();
+    const sums = new Map<number, { total: number; count: number }>();
+    for (const r of storeReviews) {
+      if (!r || !r.productId || !Number.isFinite(r.rating) || r.rating <= 0) continue;
+      if (r.approved === false) continue;
+      const prev = sums.get(r.productId) || { total: 0, count: 0 };
+      sums.set(r.productId, { total: prev.total + r.rating, count: prev.count + 1 });
+    }
+    sums.forEach((v, k) => {
+      map.set(k, { avg: v.total / v.count, count: v.count });
+    });
+    return map;
+  }, [storeReviews]);
 
   // Close category dropdowns & live search preview on outside click or Escape
   useEffect(() => {
@@ -627,7 +661,7 @@ export default function App() {
       if (!document.hidden) {
         sendVisitorHeartbeat({ page: pageLabel, path: pathLabel, productId: prodId, isNewPageView: false });
       }
-    }, 25000);
+    }, 60000);
     const onUnload = () => sendVisitorLeave();
     window.addEventListener('pagehide', onUnload);
     return () => {
@@ -808,9 +842,7 @@ export default function App() {
   }
 
   const { settings, categories, banners, products, heroProducts = [], dealSections = [], bestSellerIds = [] } = data;
-  const activeTheme = getThemeById(settings.activeThemeId);
   const gridDesktopCols = 'lg:grid-cols-4';
-  void activeTheme;
 
   // Parse AED price range inputs to integer fils for exact comparison
   const minParsed = minPriceInput.trim() !== '' ? Number(minPriceInput) : NaN;
@@ -818,27 +850,32 @@ export default function App() {
   const minPriceFils = Number.isFinite(minParsed) && minParsed >= 0 ? Math.round(minParsed * 100) : null;
   const maxPriceFils = Number.isFinite(maxParsed) && maxParsed >= 0 ? Math.round(maxParsed * 100) : null;
 
-  // Active category metadata
+  // Active category metadata & O(1) lookup sets for fast catalog filtering
   const currentCategoryObj =
     selectedCategory !== 'all' ? categories.find((c) => c.slug === selectedCategory) || null : null;
+  const selectedCatId = currentCategoryObj?.id ?? null;
+  const saleProductIdSet = new Set<number>();
+  if (onlyOnSale) {
+    for (const ds of dealSections) {
+      for (const it of ds.items) saleProductIdSet.add(it.productId);
+    }
+  }
+  const qNorm = searchQuery.trim().toLowerCase();
 
   // Filtered & sorted catalog (includes category, search, sale, AND price range filter)
   const filteredProducts = products
     .filter((p) => {
-      const matchCat =
-        selectedCategory === 'all' ||
-        categories.find((c) => c.slug === selectedCategory)?.id === p.categoryId;
-      const q = searchQuery.trim().toLowerCase();
+      const matchCat = selectedCategory === 'all' || (selectedCatId !== null && selectedCatId === p.categoryId);
       const matchSearch =
-        !q ||
-        p.title.toLowerCase().includes(q) ||
-        p.shortDesc.toLowerCase().includes(q) ||
-        p.sku.toLowerCase().includes(q) ||
-        p.tags.some((t) => t.toLowerCase().includes(q));
+        !qNorm ||
+        p.title.toLowerCase().includes(qNorm) ||
+        p.shortDesc.toLowerCase().includes(qNorm) ||
+        p.sku.toLowerCase().includes(qNorm) ||
+        p.tags.some((t) => t.toLowerCase().includes(qNorm));
       const matchSale =
         !onlyOnSale ||
         (p.salePriceFils !== null && p.salePriceFils < p.regularPriceFils) ||
-        dealSections.some((ds) => ds.items.some((it) => it.productId === p.id));
+        saleProductIdSet.has(p.id);
       const matchStock = !onlyInStock || !p.trackInventory || p.stockQty > 0;
       const matchMinPrice = minPriceFils === null || p.effectivePriceFils >= minPriceFils;
       const matchMaxPrice = maxPriceFils === null || p.effectivePriceFils <= maxPriceFils;
@@ -848,6 +885,17 @@ export default function App() {
       if (sortBy === 'price-asc') return a.effectivePriceFils - b.effectivePriceFils;
       if (sortBy === 'price-desc') return b.effectivePriceFils - a.effectivePriceFils;
       if (sortBy === 'newest') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+      if (sortBy === 'discount') {
+        const discA =
+          a.salePriceFils !== null && a.regularPriceFils > 0 && a.salePriceFils < a.regularPriceFils
+            ? (a.regularPriceFils - a.effectivePriceFils) / a.regularPriceFils
+            : 0;
+        const discB =
+          b.salePriceFils !== null && b.regularPriceFils > 0 && b.salePriceFils < b.regularPriceFils
+            ? (b.regularPriceFils - b.effectivePriceFils) / b.regularPriceFils
+            : 0;
+        return discB - discA;
+      }
       return Number(b.isFeatured) - Number(a.isFeatured);
     });
 
@@ -995,6 +1043,8 @@ export default function App() {
                 isWishlisted={wishlistIds.includes(rp.id)}
                 isCompared={compareIds.includes(rp.id)}
                 justAdded={addedFeedbackKey === String(rp.id)}
+                ratingAvg={ratingStatsByProductId.get(rp.id)?.avg}
+                ratingCount={ratingStatsByProductId.get(rp.id)?.count}
                 onOpenProduct={(slug) => navigate('product', slug)}
                 onAddToCart={(prod) =>
                   addSelectionToCart({ product: prod, bundle: null, openCheckout: false })
@@ -1024,6 +1074,8 @@ export default function App() {
         isWishlisted={wishlistIds.includes(product.id)}
         isCompared={compareIds.includes(product.id)}
         justAdded={addedFeedbackKey === String(product.id)}
+        ratingAvg={ratingStatsByProductId.get(product.id)?.avg}
+        ratingCount={ratingStatsByProductId.get(product.id)?.count}
         onOpenProduct={(slug) => navigate('product', slug)}
         onAddToCart={(prod) =>
           addSelectionToCart({
@@ -1170,6 +1222,8 @@ export default function App() {
                             isWishlisted={wishlistIds.includes(prod.id)}
                             isCompared={compareIds.includes(prod.id)}
                             justAdded={addedFeedbackKey === String(prod.id)}
+                            ratingAvg={ratingStatsByProductId.get(prod.id)?.avg}
+                            ratingCount={ratingStatsByProductId.get(prod.id)?.count}
                             onOpenProduct={(slug) => navigate('product', slug)}
                             onAddToCart={(p) =>
                               addSelectionToCart({ product: p, bundle: null, openCheckout: false })
@@ -1900,20 +1954,28 @@ export default function App() {
       <main className="flex-1">
         {view === 'product' && activeProduct ? (
           <>
-            <ProductDetailView
-              product={activeProduct}
-              relatedProducts={products.filter((p) => p.id !== activeProduct.id)}
-              settings={settings}
-              isWishlisted={wishlistIds.includes(activeProduct.id)}
-              isCompared={compareIds.includes(activeProduct.id)}
-              wishlistIds={wishlistIds}
-              compareIds={compareIds}
-              onToggleWishlist={toggleWishlist}
-              onToggleCompare={toggleCompare}
-              onBack={() => navigate('products', { category: 'all' })}
-              onSelectProduct={(slug) => navigate('product', slug)}
-              onAddAndCheckout={addSelectionToCart}
-            />
+            <Suspense
+              fallback={
+                <div className="flex min-h-[50vh] items-center justify-center">
+                  <Loader2 className="h-6 w-6 animate-spin text-[#B88400]" />
+                </div>
+              }
+            >
+              <ProductDetailView
+                product={activeProduct}
+                relatedProducts={products.filter((p) => p.id !== activeProduct.id)}
+                settings={settings}
+                isWishlisted={wishlistIds.includes(activeProduct.id)}
+                isCompared={compareIds.includes(activeProduct.id)}
+                wishlistIds={wishlistIds}
+                compareIds={compareIds}
+                onToggleWishlist={toggleWishlist}
+                onToggleCompare={toggleCompare}
+                onBack={() => navigate('products', { category: 'all' })}
+                onSelectProduct={(slug) => navigate('product', slug)}
+                onAddAndCheckout={addSelectionToCart}
+              />
+            </Suspense>
             {renderRecentlyViewedStrip()}
           </>
         ) : view === 'product' ? (
@@ -1924,374 +1986,143 @@ export default function App() {
             </button>
           </div>
         ) : view === 'products' ? (
-          <section className="mx-auto max-w-[1320px] px-4 py-6 sm:px-6 sm:py-10">
-            {/* Breadcrumb */}
-            <nav className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-[#52525B]">
-              <button type="button" onClick={() => navigate('home')} className="hover:text-[#B88400]">
-                Home
-              </button>
-              <ChevronRight className="h-3.5 w-3.5" />
-              <button
-                type="button"
-                onClick={() => navigate('products', { category: 'all' })}
-                className={selectedCategory === 'all' ? 'font-bold text-[#0A0A0A]' : 'hover:text-[#B88400]'}
-              >
-                All Products
-              </button>
-              {currentCategoryObj && (
-                <>
-                  <ChevronRight className="h-3.5 w-3.5" />
-                  <span className="font-bold text-[#0A0A0A]">{currentCategoryObj.name}</span>
-                </>
-              )}
-            </nav>
-
-            {/* Page Title */}
-            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <h1 className="font-editorial text-3xl font-bold tracking-tight text-[#0A0A0A] sm:text-4xl lg:text-[2.6rem]">
-                  {currentCategoryObj ? currentCategoryObj.name : 'All Products'}
+          <section className="mx-auto max-w-[1320px] px-4 py-5 sm:px-6 sm:py-8">
+            {/* Compact Header Title */}
+            {currentCategoryObj && (
+              <div className="mb-3">
+                <h1 className="font-editorial text-2xl font-bold tracking-tight text-[#0A0A0A] sm:text-3xl">
+                  {currentCategoryObj.name}
                 </h1>
-                <p className="mt-1.5 max-w-2xl text-xs text-[#52525B] sm:text-sm">
-                  {currentCategoryObj?.description ||
-                    'Explore our full UAE catalog with live price filtering and Cash on Delivery across all 7 Emirates.'}
-                </p>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <button
-                  type="button"
-                  onClick={() => setMobileFiltersOpen((v) => !v)}
-                  className="inline-flex h-10 items-center gap-2 rounded-full border border-[#F5B400]/25 bg-white px-4 text-xs font-bold text-[#0A0A0A] shadow-xs lg:hidden"
-                >
-                  <SlidersHorizontal className="h-3.5 w-3.5 text-[#F5B400]" />
-                  <span>{mobileFiltersOpen ? 'Hide Filters' : 'Filters'}</span>
-                </button>
-                <div className="inline-flex h-10 shrink-0 items-center rounded-full bg-[#FFF8DC] px-4 text-xs font-extrabold text-[#0A0A0A] tabular-nums">
-                  {filteredProducts.length} {filteredProducts.length === 1 ? 'Product' : 'Products'}
-                </div>
-              </div>
-            </div>
-
-            {/* Modern 2-Column Layout: Sticky Left Sidebar Filter + Floating Product Grid */}
-            <div className="mt-7 flex flex-col gap-7 lg:flex-row lg:items-start lg:gap-8">
-              {/* LEFT SIDEBAR: Branded Filter Studio */}
-              <aside
-                className={`${
-                  mobileFiltersOpen ? 'block' : 'hidden'
-                } w-full shrink-0 lg:sticky lg:top-24 lg:block lg:w-[290px]`}
-              >
-                <div className="space-y-6 rounded-[24px] bg-white p-5 shadow-[0_14px_34px_-22px_rgba(0,0,0,0.28)] ring-1 ring-[#F5B400]/12">
-                  {/* Sidebar Header */}
-                  <div className="flex items-center justify-between border-b border-[#F5B400]/12 pb-3.5">
-                    <div className="flex items-center gap-2">
-                      <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#FFF8DC] text-[#F5B400]">
-                        <SlidersHorizontal className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="text-sm font-extrabold text-[#0A0A0A]">Filters</span>
-                    </div>
-                    {(searchQuery.trim() ||
-                      selectedCategory !== 'all' ||
-                      minPriceInput.trim() ||
-                      maxPriceInput.trim() ||
-                      onlyOnSale ||
-                      onlyInStock) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          resetAllFilters();
-                          setVisibleCount(9);
-                        }}
-                        className="text-[11px] font-bold text-[#B88400] hover:underline"
-                      >
-                        Reset All
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Keyword Search */}
-                  <div className="relative">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#52525B]" />
-                    <input
-                      id="catalog-search"
-                      type="search"
-                      value={searchQuery}
-                      onChange={(e) => {
-                        setSearchQuery(e.target.value);
-                        setVisibleCount(9);
-                      }}
-                      placeholder="Search products..."
-                      className="h-10 w-full rounded-xl border border-[#F5B400]/20 bg-[#FAF9F6] pl-9 pr-3 text-xs font-semibold text-[#0A0A0A] outline-none transition placeholder:text-[#71717A] focus:border-[#F5B400] focus:bg-white focus:ring-2 focus:ring-[#F5B400]/15"
-                    />
-                  </div>
-
-                  {/* Live Histogram Price Range Filter */}
-                  <div className="border-t border-[#F5B400]/10 pt-5">
-                    <PriceRangeSlider
-                      maxCatalogPrice={
-                        products.length > 0
-                          ? Math.max(...products.map((p) => p.regularPriceFils / 100), 100)
-                          : 250
-                      }
-                      allPrices={products.map((p) => p.effectivePriceFils / 100)}
-                      minValue={minPriceFils !== null ? Math.round(minPriceFils / 100) : null}
-                      maxValue={maxPriceFils !== null ? Math.round(maxPriceFils / 100) : null}
-                      resultCount={filteredProducts.length}
-                      label={t('priceRange')}
-                      onChange={(nextMin, nextMax) => {
-                        setMinPriceInput(nextMin !== null ? String(nextMin) : '');
-                        setMaxPriceInput(nextMax !== null ? String(nextMax) : '');
-                        setVisibleCount(9);
-                      }}
-                    />
-                  </div>
-
-                  {/* Categories List with Item Counts */}
-                  <div className="border-t border-[#F5B400]/10 pt-5">
-                    <h3 className="mb-2.5 text-xs font-extrabold text-[#0A0A0A]">Collections</h3>
-                    <div className="max-h-60 space-y-1 overflow-y-auto pr-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          navigate('products', { category: 'all' });
-                          setVisibleCount(9);
-                        }}
-                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
-                          selectedCategory === 'all'
-                            ? 'bg-[#FFC107] text-[#0A0A0A] shadow-xs'
-                            : 'text-[#0A0A0A] hover:bg-[#FFF8DC]'
-                        }`}
-                      >
-                        <span className="truncate">All Collections</span>
-                        <span
-                          className={`tabular-nums text-[10px] font-bold ${
-                            selectedCategory === 'all' ? 'text-[#0A0A0A]/70' : 'text-[#52525B]'
-                          }`}
-                        >
-                          {products.length}
-                        </span>
-                      </button>
-                      {categories.map((cat) => {
-                        const active = selectedCategory === cat.slug;
-                        return (
-                          <button
-                            key={cat.id}
-                            type="button"
-                            onClick={() => {
-                              navigate('products', { category: cat.slug });
-                              setVisibleCount(9);
-                            }}
-                            className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs font-bold transition ${
-                              active
-                                ? 'bg-[#FFC107] text-[#0A0A0A] shadow-xs'
-                                : 'text-[#0A0A0A] hover:bg-[#FFF8DC]'
-                            }`}
-                          >
-                            <span className="truncate">{cat.name}</span>
-                            <span
-                              className={`tabular-nums text-[10px] font-bold ${
-                                active ? 'text-[#0A0A0A]/70' : 'text-[#52525B]'
-                              }`}
-                            >
-                              {cat.productCount || 0}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Availability Toggles */}
-                  <div className="space-y-2.5 border-t border-[#F5B400]/10 pt-5">
-                    <h3 className="text-xs font-extrabold text-[#0A0A0A]">Availability</h3>
-                    <label className="flex cursor-pointer items-center justify-between rounded-xl bg-[#FAF9F6] px-3 py-2.5 text-xs font-bold text-[#0A0A0A] transition hover:bg-[#FFF8DC]">
-                      <span>In Stock Only</span>
-                      <input
-                        type="checkbox"
-                        checked={onlyInStock}
-                        onChange={(e) => {
-                          setOnlyInStock(e.target.checked);
-                          setVisibleCount(9);
-                        }}
-                        className="h-4 w-4 accent-[#F5B400]"
-                      />
-                    </label>
-                    <label className="flex cursor-pointer items-center justify-between rounded-xl bg-[#FAF9F6] px-3 py-2.5 text-xs font-bold text-[#0A0A0A] transition hover:bg-[#FFF8DC]">
-                      <span>On Sale Only</span>
-                      <input
-                        type="checkbox"
-                        checked={onlyOnSale}
-                        onChange={(e) => {
-                          setOnlyOnSale(e.target.checked);
-                          setVisibleCount(9);
-                        }}
-                        className="h-4 w-4 accent-[#E53935]"
-                      />
-                    </label>
-                  </div>
-
-                  {/* Sort Order */}
-                  <div className="border-t border-[#F5B400]/10 pt-5">
-                    <label htmlFor="sidebar-sort" className="mb-2 block text-xs font-extrabold text-[#0A0A0A]">
-                      Sort By
-                    </label>
-                    <select
-                      id="sidebar-sort"
-                      value={sortBy}
-                      onChange={(e) => {
-                        setSortBy(e.target.value as any);
-                        setVisibleCount(9);
-                      }}
-                      className="h-10 w-full rounded-xl border border-[#F5B400]/20 bg-[#FAF9F6] px-3 text-xs font-bold text-[#0A0A0A] outline-none focus:border-[#F5B400] focus:bg-white"
-                    >
-                      <option value="featured">Featured First</option>
-                      <option value="price-asc">Price: Low to High</option>
-                      <option value="price-desc">Price: High to Low</option>
-                      <option value="newest">Newest Arrivals</option>
-                    </select>
-                  </div>
-                </div>
-              </aside>
-
-              {/* RIGHT CONTENT: Active Filter Chips + 4-Col Floating-Frame Product Grid */}
-              <div className="min-w-0 flex-1">
-                {/* Active Filter Chips Toolbar */}
-                {(selectedCategory !== 'all' ||
-                  searchQuery.trim() ||
-                  minPriceInput.trim() ||
-                  maxPriceInput.trim() ||
-                  onlyOnSale ||
-                  onlyInStock) && (
-                  <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border border-black/8 bg-[#FAF9F6] px-3.5 py-2.5">
-                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#71717A]">
-                      Active:
-                    </span>
-                    {selectedCategory !== 'all' && (
-                      <button
-                        type="button"
-                        onClick={() => navigate('products', { category: 'all' })}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#FFC107] px-3 py-1 text-[11px] font-bold text-[#0A0A0A] transition hover:bg-[#ffca28]"
-                      >
-                        <span>{currentCategoryObj?.name || selectedCategory}</span>
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                    {searchQuery.trim() && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#0A0A0A] ring-1 ring-black/15"
-                      >
-                        <span>“{searchQuery.trim()}”</span>
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                    {(minPriceInput.trim() || maxPriceInput.trim()) && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMinPriceInput('');
-                          setMaxPriceInput('');
-                        }}
-                        className="inline-flex items-center gap-1 rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#0A0A0A] ring-1 ring-black/15"
-                      >
-                        <span>
-                          Dhs. {minPriceInput || '0'}–{maxPriceInput || 'Max'}
-                        </span>
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                    {onlyOnSale && (
-                      <button
-                        type="button"
-                        onClick={() => setOnlyOnSale(false)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#DC2626] px-3 py-1 text-[11px] font-bold text-white"
-                      >
-                        <span>On Sale</span>
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                    {onlyInStock && (
-                      <button
-                        type="button"
-                        onClick={() => setOnlyInStock(false)}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#0A0A0A] px-3 py-1 text-[11px] font-bold text-white"
-                      >
-                        <span>In Stock</span>
-                        <X className="h-3 w-3" />
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetAllFilters();
-                        setVisibleCount(12);
-                      }}
-                      className="ml-auto text-[11px] font-bold text-[#DC2626] hover:underline"
-                    >
-                      Clear all
-                    </button>
-                  </div>
-                )}
-
-                {filteredProducts.length > 0 ? (
-                  <>
-                    <div className="grid grid-cols-2 gap-3.5 sm:gap-5 md:grid-cols-3 xl:grid-cols-4">
-                      {filteredProducts.slice(0, visibleCount).map((product) => (
-                        <FloatingProductCard
-                          key={product.id}
-                          product={product}
-                          isWishlisted={wishlistIds.includes(product.id)}
-                          isCompared={compareIds.includes(product.id)}
-                          justAdded={addedFeedbackKey === String(product.id)}
-                          onOpenProduct={(slug) => navigate('product', slug)}
-                          onAddToCart={(prod) =>
-                            addSelectionToCart({
-                              product: prod,
-                              bundle: null,
-                              openCheckout: false,
-                            })
-                          }
-                          onToggleWishlist={toggleWishlist}
-                          onQuickView={(prod) => setQuickViewProduct(prod)}
-                          onToggleCompare={toggleCompare}
-                        />
-                      ))}
-                    </div>
-
-                    {visibleCount < filteredProducts.length && (
-                      <div ref={loadMoreRef} className="mt-10 flex flex-col items-center gap-3">
-                        <button
-                          type="button"
-                          onClick={() => setVisibleCount((prev) => prev + 9)}
-                          className="inline-flex h-11 items-center gap-2 rounded-full border border-[#F5B400]/30 bg-white px-7 text-xs font-extrabold text-[#0A0A0A] shadow-xs transition hover:border-[#F5B400] hover:bg-[#FFC107] hover:text-[#0A0A0A] sm:text-sm"
-                        >
-                          <Loader2 className="h-4 w-4 animate-spin" />
-                          Load More Products ({filteredProducts.length - visibleCount} remaining)
-                        </button>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <div className="rounded-[24px] border border-dashed border-[#F5B400]/30 bg-white px-6 py-16 text-center">
-                    <p className="font-editorial text-xl font-bold text-[#0A0A0A]">
-                      No products match your filters
-                    </p>
-                    <p className="mt-1.5 text-xs text-[#52525B]">
-                      Try widening your price range, switching collections, or clearing keywords.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetAllFilters();
-                        setVisibleCount(9);
-                      }}
-                      className="purple-btn-primary mt-5 rounded-full px-7 py-2.5 text-xs font-bold"
-                    >
-                      Reset All Filters
-                    </button>
-                  </div>
+                {currentCategoryObj.description && (
+                  <p className="mt-1 max-w-2xl text-xs text-[#52525B] sm:text-sm">
+                    {currentCategoryObj.description}
+                  </p>
                 )}
               </div>
+            )}
+
+            {/* Clean "After" Horizontal Search + Filter Pill Bar + Popovers */}
+            <CatalogFilterBar
+              searchQuery={searchQuery}
+              selectedCategory={selectedCategory}
+              categories={categories}
+              totalCatalogCount={products.length}
+              maxCatalogPrice={
+                products.length > 0
+                  ? Math.max(...products.map((p) => p.regularPriceFils / 100), 100)
+                  : 250
+              }
+              allPrices={products.map((p) => p.effectivePriceFils / 100)}
+              minPriceNum={minPriceFils !== null ? Math.round(minPriceFils / 100) : null}
+              maxPriceNum={maxPriceFils !== null ? Math.round(maxPriceFils / 100) : null}
+              sortBy={sortBy}
+              onlyOnSale={onlyOnSale}
+              onlyInStock={onlyInStock}
+              resultCount={filteredProducts.length}
+              viewMode={catalogViewMode}
+              priceSliderLabel={t('priceRange')}
+              onBackHome={() => navigate('home')}
+              onSearchChange={(q) => {
+                setSearchQuery(q);
+                setVisibleCount(12);
+              }}
+              onCategoryChange={(slug) => {
+                navigate('products', { category: slug });
+                setVisibleCount(12);
+              }}
+              onPriceChange={(nextMin, nextMax) => {
+                setMinPriceInput(nextMin !== null ? String(nextMin) : '');
+                setMaxPriceInput(nextMax !== null ? String(nextMax) : '');
+                setVisibleCount(12);
+              }}
+              onSortChange={(nextSort) => {
+                setSortBy(nextSort);
+                setVisibleCount(12);
+              }}
+              onToggleOnSale={(next) => {
+                setOnlyOnSale(next);
+                setVisibleCount(12);
+              }}
+              onToggleInStock={(next) => {
+                setOnlyInStock(next);
+                setVisibleCount(12);
+              }}
+              onViewModeChange={setCatalogViewMode}
+              onResetAll={() => {
+                resetAllFilters();
+                setVisibleCount(12);
+              }}
+            />
+
+            {/* Product Results Grid / List */}
+            <div className="mt-5 sm:mt-6">
+              {filteredProducts.length > 0 ? (
+                <>
+                  <div
+                    className={
+                      catalogViewMode === 'list'
+                        ? 'grid grid-cols-1 gap-3.5 md:grid-cols-2'
+                        : 'grid grid-cols-2 gap-3.5 sm:gap-5 md:grid-cols-3 xl:grid-cols-4'
+                    }
+                  >
+                    {filteredProducts.slice(0, visibleCount).map((product) => (
+                      <FloatingProductCard
+                        key={product.id}
+                        product={product}
+                        layout={catalogViewMode}
+                        isWishlisted={wishlistIds.includes(product.id)}
+                        isCompared={compareIds.includes(product.id)}
+                        justAdded={addedFeedbackKey === String(product.id)}
+                        ratingAvg={ratingStatsByProductId.get(product.id)?.avg}
+                        ratingCount={ratingStatsByProductId.get(product.id)?.count}
+                        onOpenProduct={(slug) => navigate('product', slug)}
+                        onAddToCart={(prod) =>
+                          addSelectionToCart({
+                            product: prod,
+                            bundle: null,
+                            openCheckout: false,
+                          })
+                        }
+                        onToggleWishlist={toggleWishlist}
+                        onQuickView={(prod) => setQuickViewProduct(prod)}
+                        onToggleCompare={toggleCompare}
+                      />
+                    ))}
+                  </div>
+
+                  {visibleCount < filteredProducts.length && (
+                    <div ref={loadMoreRef} className="mt-10 flex flex-col items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleCount((prev) => prev + 12)}
+                        className="inline-flex h-11 items-center gap-2 rounded-full border border-[#F5B400]/30 bg-white px-7 text-xs font-extrabold text-[#0A0A0A] shadow-xs transition hover:border-[#F5B400] hover:bg-[#FFC107] hover:text-[#0A0A0A] sm:text-sm"
+                      >
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Load More Products ({filteredProducts.length - visibleCount} remaining)
+                      </button>
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="rounded-[24px] border border-dashed border-black/15 bg-white px-6 py-16 text-center">
+                  <p className="font-editorial text-xl font-bold text-[#0A0A0A]">
+                    No products match your filters
+                  </p>
+                  <p className="mt-1.5 text-xs text-[#52525B]">
+                    Try widening your price range, switching categories, or clearing keywords.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetAllFilters();
+                      setVisibleCount(12);
+                    }}
+                    className="mt-5 rounded-full bg-[#FFC107] px-7 py-2.5 text-xs font-extrabold text-[#0A0A0A] transition hover:bg-[#F5B400]"
+                  >
+                    Reset All Filters
+                  </button>
+                </div>
+              )}
             </div>
           </section>
         ) : view === 'categories' ? (
@@ -2643,14 +2474,14 @@ export default function App() {
         </div>
       </footer>
 
-      {/* Floating Add-to-Cart Toast (positioned cleanly above WhatsApp button on mobile) */}
+      {/* Floating Add-to-Cart Toast (positioned cleanly above Mobile/Tablet bottom nav & WhatsApp) */}
       {cartToast && (
         <div
           role="status"
-          className={`fixed left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#0A0A0A]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[350px] sm:-translate-x-1/2 sm:px-4 sm:py-3 ${
+          className={`fixed left-3 right-3 z-[80] flex items-center justify-between gap-2 rounded-2xl border border-white/15 bg-[#0A0A0A]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md lg:bottom-6 lg:left-1/2 lg:right-auto lg:w-auto lg:min-w-[360px] lg:-translate-x-1/2 lg:px-4 lg:py-3 ${
             view === 'product'
-              ? 'bottom-[calc(8.25rem+env(safe-area-inset-bottom))]'
-              : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'
+              ? 'bottom-[calc(8.75rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))]'
           }`}
         >
           <div className="flex min-w-0 items-center gap-2">
@@ -2688,10 +2519,10 @@ export default function App() {
       {wishlistToast && !cartToast && (
         <div
           role="status"
-          className={`fixed left-3 right-3 z-50 flex items-center justify-between gap-2 rounded-2xl border border-[var(--accent-bright)]/40 bg-[var(--header-solid)]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md sm:bottom-6 sm:left-1/2 sm:right-auto sm:w-auto sm:min-w-[330px] sm:-translate-x-1/2 sm:px-4 sm:py-3 ${
+          className={`fixed left-3 right-3 z-[80] flex items-center justify-between gap-2 rounded-2xl border border-[var(--accent-bright)]/40 bg-[var(--header-solid)]/95 px-3.5 py-2.5 text-white shadow-2xl backdrop-blur-md lg:bottom-6 lg:left-1/2 lg:right-auto lg:w-auto lg:min-w-[340px] lg:-translate-x-1/2 lg:px-4 lg:py-3 ${
             view === 'product'
-              ? 'bottom-[calc(8.25rem+env(safe-area-inset-bottom))]'
-              : 'bottom-[calc(4.75rem+env(safe-area-inset-bottom))]'
+              ? 'bottom-[calc(8.75rem+env(safe-area-inset-bottom))]'
+              : 'bottom-[calc(5.25rem+env(safe-area-inset-bottom))]'
           }`}
         >
           <div className="flex min-w-0 items-center gap-2">
@@ -2737,7 +2568,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(8.75rem+env(safe-area-inset-bottom))] right-3 z-50 max-w-[300px] rounded-2xl border border-[#25D366]/35 bg-[#0A0A0A] px-4 py-3 text-xs font-semibold text-white shadow-[0_18px_40px_-14px_rgba(0,0,0,0.45)] sm:right-4 lg:bottom-20 lg:right-5"
+          className="fixed bottom-[calc(9.25rem+env(safe-area-inset-bottom))] right-3 z-[80] max-w-[300px] rounded-2xl border border-[#25D366]/35 bg-[#0A0A0A] px-4 py-3 text-xs font-semibold text-white shadow-[0_18px_40px_-14px_rgba(0,0,0,0.45)] sm:right-4 lg:bottom-20 lg:right-5"
         >
           <div className="flex items-start gap-2.5">
             <span className="flex-1 leading-relaxed">
@@ -2801,25 +2632,6 @@ export default function App() {
         );
       })()}
 
-      {/* Same-page Quick COD Checkout Popup */}
-      <QuickCheckoutModal
-        open={checkoutOpen}
-        onClose={() => setCheckoutOpen(false)}
-        items={cart}
-        settings={settings}
-        onUpdatePacks={updateCartPacks}
-        onRemoveItem={removeCartItem}
-        onClearCart={() => setCart([])}
-        onOrderPlaced={(ord) => {
-          setLastOrderBanner(ord);
-          trackPixelPurchase({
-            orderNumber: ord.orderNumber,
-            valueAed: ord.totalFils / 100,
-            itemCount: ord.items.reduce((sum, it) => sum + it.quantity, 0),
-          });
-        }}
-      />
-
       {/* Floating Compare Tray */}
       <CompareTray
         products={compareProducts}
@@ -2828,55 +2640,83 @@ export default function App() {
         onClear={() => setCompareIds([])}
       />
 
-      {/* Wishlist Drawer */}
-      <WishlistDrawer
-        open={wishlistOpen}
-        onClose={() => setWishlistOpen(false)}
-        products={wishlistProducts}
-        onRemove={(id) => setWishlistIds((prev) => prev.filter((x) => x !== id))}
-        onClear={() => setWishlistIds([])}
-        onOpenProduct={(slug) => navigate('product', slug)}
-        onAddToCart={(prod, openCheckout = false) =>
-          addSelectionToCart({ product: prod, bundle: null, openCheckout })
-        }
-      />
+      {/* Lazy-loaded modals & drawers — only fetched when opened */}
+      <Suspense fallback={null}>
+        {checkoutOpen && (
+          <QuickCheckoutModal
+            open={checkoutOpen}
+            onClose={() => setCheckoutOpen(false)}
+            items={cart}
+            settings={settings}
+            onUpdatePacks={updateCartPacks}
+            onRemoveItem={removeCartItem}
+            onClearCart={() => setCart([])}
+            onOrderPlaced={(ord) => {
+              setLastOrderBanner(ord);
+              trackPixelPurchase({
+                orderNumber: ord.orderNumber,
+                valueAed: ord.totalFils / 100,
+                itemCount: ord.items.reduce((sum, it) => sum + it.quantity, 0),
+              });
+            }}
+          />
+        )}
 
-      {/* Quick-View Popup */}
-      <QuickViewModal
-        product={quickViewProduct}
-        settings={settings}
-        isWishlisted={quickViewProduct ? wishlistIds.includes(quickViewProduct.id) : false}
-        isCompared={quickViewProduct ? compareIds.includes(quickViewProduct.id) : false}
-        onClose={() => setQuickViewProduct(null)}
-        onToggleWishlist={toggleWishlist}
-        onToggleCompare={toggleCompare}
-        onOpenFullProduct={(slug) => navigate('product', slug)}
-        onAddSelection={addSelectionToCart}
-      />
+        {wishlistOpen && (
+          <WishlistDrawer
+            open={wishlistOpen}
+            onClose={() => setWishlistOpen(false)}
+            products={wishlistProducts}
+            onRemove={(id) => setWishlistIds((prev) => prev.filter((x) => x !== id))}
+            onClear={() => setWishlistIds([])}
+            onOpenProduct={(slug) => navigate('product', slug)}
+            onAddToCart={(prod, openCheckout = false) =>
+              addSelectionToCart({ product: prod, bundle: null, openCheckout })
+            }
+          />
+        )}
 
-      {/* Side-by-Side Compare Modal */}
-      <CompareModal
-        open={compareOpen}
-        onClose={() => setCompareOpen(false)}
-        products={compareProducts}
-        onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
-        onClear={() => setCompareIds([])}
-        onOpenProduct={(slug) => navigate('product', slug)}
-        onAddToCart={(prod, openCheckout) =>
-          addSelectionToCart({ product: prod, bundle: null, openCheckout })
-        }
-      />
+        {quickViewProduct && (
+          <QuickViewModal
+            product={quickViewProduct}
+            settings={settings}
+            isWishlisted={wishlistIds.includes(quickViewProduct.id)}
+            isCompared={compareIds.includes(quickViewProduct.id)}
+            onClose={() => setQuickViewProduct(null)}
+            onToggleWishlist={toggleWishlist}
+            onToggleCompare={toggleCompare}
+            onOpenFullProduct={(slug) => navigate('product', slug)}
+            onAddSelection={addSelectionToCart}
+          />
+        )}
 
-      {/* Order Tracking Modal */}
-      <OrderTrackingModal open={trackingOpen} onClose={() => setTrackingOpen(false)} />
+        {compareOpen && (
+          <CompareModal
+            open={compareOpen}
+            onClose={() => setCompareOpen(false)}
+            products={compareProducts}
+            onRemove={(id) => setCompareIds((prev) => prev.filter((x) => x !== id))}
+            onClear={() => setCompareIds([])}
+            onOpenProduct={(slug) => navigate('product', slug)}
+            onAddToCart={(prod, openCheckout) =>
+              addSelectionToCart({ product: prod, bundle: null, openCheckout })
+            }
+          />
+        )}
 
-      {/* In-Page Footer Policy & Contact Modal */}
-      <PolicyModal
-        openKey={policyModalKey}
-        settings={settings}
-        policies={policyPages}
-        onClose={() => setPolicyModalKey(null)}
-      />
+        {trackingOpen && (
+          <OrderTrackingModal open={trackingOpen} onClose={() => setTrackingOpen(false)} />
+        )}
+
+        {policyModalKey && (
+          <PolicyModal
+            openKey={policyModalKey}
+            settings={settings}
+            policies={policyPages}
+            onClose={() => setPolicyModalKey(null)}
+          />
+        )}
+      </Suspense>
 
       {/* Bottom-left Sales Activity Popup (Admin-configurable, min 9s interval) */}
       <SalesPopup
